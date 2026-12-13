@@ -85,11 +85,18 @@ The setup is free: the database on **Neon**, the API on **Render**, the web app 
 three deploy from this GitHub repo and redeploy on every push to `main`.
 
 ### 1. Database on Neon (free)
-1. Sign up at neon.com → **New project**: Postgres 17, region **AWS Asia Pacific (Singapore)**.
-2. **Connect** → turn **Connection pooling off** and copy the connection string. It looks like
-   `postgresql://neondb_owner:…@ep-….ap-southeast-1.aws.neon.tech/neondb?sslmode=require`.
+This repo is already linked to a Neon project in **AWS Asia Pacific (Singapore)** (see `.neon`, which is
+git-ignored), with the tables and food lists in place. To get its connection string:
+
+1. Install the Neon CLI (`npm i -g neon`), run `neon login`, then from the repo root:
+   `neon env pull --file backend/.env.neon` (git-ignored; your local `backend/.env` is left alone).
+2. In `backend/.env.neon`, use **`DATABASE_URL_UNPOOLED`** (the direct connection). Prisma migrations
+   need it, not the pooled `DATABASE_URL`. You can also copy it from the Neon console: **Connect** →
+   **Connection pooling off**.
 3. If it ends with `&channel_binding=require`, remove that part, then add `&connect_timeout=15` (gives
    the database time to wake up). Keep this string for step 2.
+
+Starting from scratch instead: neon.com → **New project** in Singapore, then the same steps.
 
 Neon's free plan has 1 GB of storage (years of logs for a few people) and 100 compute hours a month.
 The database sleeps after 5 minutes without use and wakes in under a second, so it doesn't run out.
