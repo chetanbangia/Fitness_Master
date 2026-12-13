@@ -6,7 +6,7 @@ import { api, type DayLog, type Profile, type Summary, type Targets, type User }
 import { ACTIVITY_META, GOAL_META, MACRO_COLORS, MacroBar, TargetsGrid, WaterSteps } from "@/components/Targets";
 import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokingHarm } from "@/lib/harms";
 import { useAuth } from "@/lib/auth";
-import { shortDay, timeAgo, today } from "@/lib/date";
+import { dayTitle, shiftDay, shortDay, timeAgo, today } from "@/lib/date";
 import { InsightsView } from "@/components/InsightsView";
 import { Button, Card, ErrorText, Field, List, Row, Section, Segmented, Sheet, Spinner, Toggle, useToast } from "@/components/ui";
 
@@ -128,7 +128,7 @@ function AdminUser() {
           </Section>
         ) : (
           <>
-            <TodayFocus id={u.id} name={u.name.split(" ")[0]} profile={p} targets={d.targets} />
+            <DayFocus id={u.id} name={u.name.split(" ")[0]} profile={p} targets={d.targets} />
             <InsightsView fetchSummary={fetchSummary} />
           </>
         )
@@ -244,15 +244,42 @@ function EditSheet({ open, onClose, user, onSaved }: { open: boolean; onClose: (
   );
 }
 
-/** What the member ate today against their targets, and today's harmful habits. */
-function TodayFocus({ id, name, profile, targets }: { id: string; name: string; profile: Profile | null; targets: Targets | null }) {
+const MOODS = ["😫", "😕", "😐", "🙂", "😄"];
+const STRESS = ["😌", "🙂", "😐", "😟", "🤯"];
+const cap = (s: string) => (s[0].toUpperCase() + s.slice(1)).replace("_", " ");
+
+/**
+ * Everything the member tracked on one day (the admin can step back through days):
+ * water and steps, nutrition against targets, harms, iPhone activity, workouts, sleep and mood,
+ * drinks, alcohol, smoking and other activities.
+ */
+function DayFocus({ id, name, profile, targets }: { id: string; name: string; profile: Profile | null; targets: Targets | null }) {
+  const [date, setDate] = useState(today());
   const [day, setDay] = useState<DayLog | null>(null);
   const [week, setWeek] = useState<Summary | null>(null);
   useEffect(() => {
-    api<DayLog>(`/admin/users/${id}/day?date=${today()}`).then(setDay).catch(() => setDay(null));
-    api<Summary>(`/admin/users/${id}/summary?days=7&end=${today()}`).then(setWeek).catch(() => setWeek(null));
-  }, [id]);
-  if (!day) return null;
+    setDay(null);
+    api<DayLog>(`/admin/users/${id}/day?date=${date}`).then(setDay).catch(() => setDay(null));
+    api<Summary>(`/admin/users/${id}/summary?days=7&end=${date}`).then(setWeek).catch(() => setWeek(null));
+  }, [id, date]);
+
+  const isToday = date === today();
+  const when = isToday ? "today" : `on ${shortDay(date)}`;
+
+  const header = (
+    <div className="flex items-center justify-between px-5 pb-3">
+      <div>
+        <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink2">{name}&apos;s day</p>
+        <h2 className="text-[24px] font-bold tracking-tight">{dayTitle(date)}</h2>
+      </div>
+      <div className="liquid flex items-center rounded-full p-1">
+        <button onClick={() => setDate(shiftDay(date, -1))} aria-label="Previous day" className="pressable flex h-9 w-9 items-center justify-center rounded-full text-[24px] leading-none text-accent">‹</button>
+        <button onClick={() => setDate(shiftDay(date, 1))} disabled={isToday} aria-label="Next day" className="pressable flex h-9 w-9 items-center justify-center rounded-full text-[24px] leading-none text-accent disabled:opacity-25">›</button>
+      </div>
+    </div>
+  );
+  if (!day) return <>{header}<div className="flex justify-center py-10"><Spinner /></div></>;
+
   const sum = (k: "calories" | "protein" | "carbs" | "fat") => day.food.reduce((s, f) => s + f[k], 0);
   const sleepGoal = profile?.sleepGoalHours ?? 7.5;
   const sleep = day.checkin?.sleepHours ?? day.health.sleep_hours ?? null;
@@ -264,14 +291,35 @@ function TodayFocus({ id, name, profile, targets }: { id: string; name: string; 
     std > 0 && ["🥃", `${std.toFixed(1)} standard drinks`, alcoholHarm(std).headline, alcoholHarm(std, profile?.goal).points[2]],
     short && ["😴", `Slept ${sleep} h of ${sleepGoal} h`, short.headline, short.points[0]],
   ].filter((x): x is string[] => !!x);
+
+  const h = day.health;
+  const iphone: [string, string][] = [
+    h.steps != null ? ["Steps", Math.round(h.steps).toLocaleString("en-IN")] : null,
+    h.distance_km != null ? ["Distance", `${h.distance_km.toFixed(1)} km`] : null,
+    h.active_energy_kcal != null ? ["Move", `${Math.round(h.active_energy_kcal)} kcal`] : null,
+    h.exercise_minutes != null ? ["Exercise", `${Math.round(h.exercise_minutes)} min`] : null,
+    h.flights != null ? ["Floors", String(Math.round(h.flights))] : null,
+    h.weight_kg != null ? ["Weight", `${h.weight_kg.toFixed(1)} kg`] : null,
+  ].filter((x): x is [string, string] => !!x);
+  const ck = day.checkin;
+  const nothing =
+    !day.food.length && !day.drink.length && !day.alcohol.length && !day.smoking.length && !day.exercise.length && !day.other.length && !ck && !iphone.length;
+
   return (
     <>
-      <Section title="Water & steps today" footer="Water counts every drink except soft drinks. Steps come from the iPhone Health import.">
+      {header}
+      {nothing && (
+        <Section>
+          <Card className="px-6 py-6 text-center text-[15px] text-ink2">Nothing tracked {when}.</Card>
+        </Section>
+      )}
+
+      <Section title={`Water & steps ${when}`} footer="Water counts every drink except soft drinks. Steps come from the iPhone Health import.">
         <Card className="px-4 pb-4 [&>div]:mt-0 [&>div]:border-t-0">
           <WaterSteps
             water={day.drink.filter((d) => d.type !== "soft_drink").reduce((n, d) => n + d.quantityMl, 0)}
             waterGoal={profile?.waterGoalMl ?? 2500}
-            steps={day.health.steps ?? null}
+            steps={h.steps ?? null}
             stepGoal={profile?.stepGoal ?? 8000}
             avgWater={week?.summary.averages.waterMl ?? null}
             avgSteps={week?.summary.averages.steps ?? null}
@@ -279,7 +327,7 @@ function TodayFocus({ id, name, profile, targets }: { id: string; name: string; 
         </Card>
       </Section>
 
-      <Section title={`${name}'s nutrition today`}>
+      <Section title={`Nutrition ${when}`}>
         <Card className="p-4">
           {targets ? (
             <div className="space-y-3.5">
@@ -292,14 +340,18 @@ function TodayFocus({ id, name, profile, targets }: { id: string; name: string; 
             <p className="text-[15px] text-ink2">No targets yet: {name} hasn&apos;t entered body details and a goal.</p>
           )}
           {day.food.length > 0 && (
-            <div className="mt-4 space-y-1 border-t border-sep/50 pt-3">
+            <div className="mt-4 space-y-1.5 border-t border-sep/50 pt-3">
               {day.food.map((f) => (
                 <div key={f.id} className="flex justify-between gap-3 text-[14px]">
-                  <span className="truncate">
-                    <span className="text-ink2">{f.meal[0].toUpperCase() + f.meal.slice(1)} ·</span> {f.name}
+                  <span className="min-w-0">
+                    <span className="block truncate">
+                      <span className="text-ink2">{cap(f.meal)} ·</span> {f.name}
+                    </span>
+                    <span className="block text-[12px] text-ink2">{f.quantity}× {f.unit}</span>
                   </span>
-                  <span className="num shrink-0 text-ink2">
-                    {Math.round(f.calories)} kcal · {Math.round(f.protein)} g P
+                  <span className="num shrink-0 text-right text-[13px] text-ink2">
+                    <span className="block font-semibold text-ink">{Math.round(f.calories)} kcal</span>
+                    P {Math.round(f.protein)} · C {Math.round(f.carbs)} · F {Math.round(f.fat)} g
                   </span>
                 </div>
               ))}
@@ -307,7 +359,8 @@ function TodayFocus({ id, name, profile, targets }: { id: string; name: string; 
           )}
         </Card>
       </Section>
-      <Section title="Harm today">
+
+      <Section title={`Harm ${when}`}>
         {harms.length ? (
           <div className="rounded-[22px] border border-crit/25 bg-crit/[0.07] p-4">
             {harms.map(([emoji, title, headline, why], i) => (
@@ -323,9 +376,90 @@ function TodayFocus({ id, name, profile, targets }: { id: string; name: string; 
             ))}
           </div>
         ) : (
-          <Card className="p-4 text-[15px] text-good-ink">✓ No smoking, no alcohol{sleep != null ? " and enough sleep" : ""} logged today.</Card>
+          <Card className="p-4 text-[15px] text-good-ink">✓ No smoking, no alcohol{sleep != null ? " and enough sleep" : ""} logged {when}.</Card>
         )}
       </Section>
+
+      {(ck || h.sleep_hours != null) && (
+        <Section title="Sleep, mood & body">
+          <List>
+            <Row label="Sleep" value={sleep != null ? `${sleep} h${short ? ` · ${short.debt} h short` : ""}` : "–"} />
+            {ck?.mood != null && <Row label="Mood" value={`${MOODS[ck.mood - 1]} ${ck.mood}/5`} />}
+            {ck?.stress != null && <Row label="Stress" value={`${STRESS[ck.stress - 1]} ${ck.stress}/5`} />}
+            {ck?.weightKg != null && <Row label="Weight" value={`${ck.weightKg} kg`} />}
+            {ck?.notes && <Row label="Notes" detail={ck.notes} />}
+          </List>
+        </Section>
+      )}
+
+      {iphone.length > 0 && (
+        <Section title="iPhone Health">
+          <div className="grid grid-cols-3 gap-2">
+            {iphone.map(([l, v]) => (
+              <Card key={l} className="p-3 text-center">
+                <div className="num text-[17px] font-bold">{v}</div>
+                <div className="text-[12px] text-ink2">{l}</div>
+              </Card>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {day.exercise.length > 0 && (
+        <Section title={`Workouts · ${Math.round(day.exercise.reduce((n, e) => n + e.durationMin, 0))} min`}>
+          <List>
+            {day.exercise.map((e) => (
+              <Row
+                key={e.id}
+                label={e.name}
+                detail={`${e.source === "apple" ? "iPhone · " : ""}${e.durationMin} min · ${e.intensity}${e.notes ? ` · ${e.notes}` : ""}`}
+                value={`${e.caloriesBurned} kcal`}
+              />
+            ))}
+          </List>
+        </Section>
+      )}
+
+      {day.drink.length > 0 && (
+        <Section title={`Drinks · ${(day.drink.reduce((n, d) => n + d.quantityMl, 0) / 1000).toFixed(2)} L`}>
+          <List>
+            {day.drink.map((d) => (
+              <Row key={d.id} label={cap(d.type)} value={`${d.quantityMl} ml`} />
+            ))}
+          </List>
+        </Section>
+      )}
+
+      {(day.alcohol.length > 0 || day.smoking.length > 0) && (
+        <Section title="Alcohol & smoking">
+          <List>
+            {day.alcohol.map((a) => (
+              <Row key={a.id} label={`${a.pegs} × ${a.pegMl} ml ${a.drinkType}`} detail={`${a.abv}% ABV`} value={`${a.standardDrinks.toFixed(1)} std`} />
+            ))}
+            {day.smoking.map((s) => (
+              <Row
+                key={s.id}
+                label={`${s.count} ${s.type}${s.count > 1 ? "s" : ""}`}
+                value={s.type === "cigarette" || s.type === "bidi" ? `−${minutesText(s.count * MIN_LIFE_PER_CIGARETTE)}` : undefined}
+              />
+            ))}
+          </List>
+        </Section>
+      )}
+
+      {day.other.length > 0 && (
+        <Section title="Other">
+          <List>
+            {day.other.map((o) => (
+              <Row key={o.id} label={o.name} detail={[o.durationMin ? `${o.durationMin} min` : null, o.notes].filter(Boolean).join(" · ") || undefined} />
+            ))}
+          </List>
+        </Section>
+      )}
+
+      <div className="px-5 pb-2 pt-2">
+        <h2 className="text-[24px] font-bold tracking-tight">Trends</h2>
+      </div>
     </>
   );
 }
