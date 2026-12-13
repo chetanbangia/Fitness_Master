@@ -72,6 +72,7 @@ export interface Profile {
   stepGoal: number;
   waterGoalMl: number;
   sleepGoalHours: number;
+  moveGoalKcal: number;
   shareWithAdmin: boolean;
 }
 
@@ -97,7 +98,7 @@ export interface FoodLog { id: string; meal: string; name: string; quantity: num
 export interface DrinkLog { id: string; type: string; quantityMl: number }
 export interface AlcoholLog { id: string; drinkType: string; pegs: number; pegMl: number; abv: number; standardDrinks: number }
 export interface SmokingLog { id: string; type: string; count: number }
-export interface ExerciseLog { id: string; name: string; durationMin: number; intensity: string; caloriesBurned: number; notes: string | null }
+export interface ExerciseLog { id: string; name: string; durationMin: number; intensity: string; caloriesBurned: number; notes: string | null; source: "manual" | "apple" }
 export interface OtherActivity { id: string; name: string; durationMin: number | null; notes: string | null }
 export interface Checkin { sleepHours: number | null; mood: number | null; stress: number | null; weightKg: number | null; notes: string | null }
 

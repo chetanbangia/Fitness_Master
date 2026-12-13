@@ -4,7 +4,11 @@ Apple Health data never leaves the iPhone by itself, so a small Shortcut reads t
 from the Health app (the Fitness app writes into it) and sends them to Vitals. It's free, and
 no App Store app is needed.
 
-You need two things from **Vitals → Profile → iPhone · Apple Health sync**:
+The easiest way is in the app: **Today → Connect iPhone Fitness** (or **Profile → iPhone Fitness**).
+That page has these steps with your URL and key ready to copy, and turns green when the first
+data arrives. This file is the same guide for reference.
+
+You need two things from that page:
 - **Sync URL**, e.g. `https://vitals-api.onrender.com/health/sync`
 - **Your API key**, which starts with `ht_`
 
@@ -24,17 +28,21 @@ Open **Shortcuts** → **+** → name it **Vitals Sync**. Add these actions in o
 | 8 | **Calculate Statistics** | **Sum** → `Flights` |
 | 9 | **Find Health Samples** *(optional)* | Type: **Sleep** · Filter: *End Date is today* and *Value is Asleep* |
 | 10 | **Calculate Statistics** *(optional)* | **Sum** → `Sleep` (Shortcuts gives hours) |
-| 11 | **Dictionary** | `steps` → Steps · `distance_km` → Distance · `active_energy_kcal` → Energy · `flights` → Flights · `sleep_hours` → Sleep |
+| 11 | **Format Date** | *Current Date* · Format **Custom** `yyyy-MM-dd` (so the day is right in any time zone) |
+| 11b | **Dictionary** | `date` → Formatted Date · `steps` → Steps · `distance_km` → Distance · `active_energy_kcal` → Energy · `flights` → Flights · `sleep_hours` → Sleep |
 | 12 | **Get Contents of URL** | URL: your **Sync URL** · Method **POST** · Headers: `X-API-Key` = your key · Request Body **JSON** → *Dictionary* |
 | 13 | **Show Notification** *(optional)* | `Vitals synced ✓` |
 
-Tap ▶ to run it once. iOS will ask for Health access, so tap **Allow**. Your Profile page should
-now show **Last sync: Just now**.
+Tap ▶ to run it once. iOS will ask for Health access, so tap **Allow**. The Connect page should
+now show **Connected**.
 
 ## 2. Run it automatically every night
 
-**Shortcuts → Automation → + → Time of Day** → 11:30 PM, **Daily** → **Run Immediately**
+**Shortcuts → Automation → + → Time of Day** → 10:30 PM, **Daily** → **Run Immediately**
 (turn off *Notify When Run* if you like) → pick **Vitals Sync**.
+
+For updates during the day, add a second automation: **App → WhatsApp** (or any app you open
+often) **→ Is Opened → Run Immediately → Vitals Sync**.
 
 > iPhone keeps Health data encrypted while the phone is **locked**, so a run at 3 AM can fail.
 > Pick a time you're usually still using your phone. Sending the same day twice is safe:
@@ -57,14 +65,28 @@ Never share your own key: anyone with it can write health data into your account
 | Sleep | `sleep_hours` | only if you use Sleep Schedule / Sleep Focus |
 | Weight | `weight_kg` | only if you enter it in Health |
 | Workout minutes | `exercise_minutes` | from workouts recorded in Fitness or another app |
+| Workouts | `workouts` | each workout becomes an entry on Today, marked *Fitness app* (Auto Export app, or see below) |
 
 Heart rate, HRV and VO₂ max need an Apple Watch.
 
 ## Alternative: Health Auto Export app
 
-If you'd rather not build the shortcut, the **Health Auto Export** app (App Store, paid) can
-POST to the same URL automatically. Set it to the **REST API** format with header
-`X-API-Key: <your key>`. The server understands its JSON format too.
+If you'd rather not build the shortcut, the **Health Auto Export** app (App Store; its REST API
+automations need the paid upgrade) can POST to the same URL automatically, in the background,
+including **workouts**. Automations → REST API → your Sync URL, header `X-API-Key: <your key>`,
+format JSON, Health Metrics (Step Count, Walking + Running Distance, Active Energy, Flights Climbed,
+Weight) plus **Workouts**, date range Today, every hour. The server understands its JSON format.
+
+## Sending workouts yourself
+
+The sync URL also accepts a `workouts` list. Re-sending the same workout updates it instead of
+adding a copy:
+
+```json
+{ "date": "2026-12-13", "steps": 8123,
+  "workouts": [{ "name": "Outdoor Walk", "start": "2026-12-13 07:30",
+                 "duration_min": 32, "calories_kcal": 150, "distance_km": 3.1 }] }
+```
 
 ## Test it from a computer
 

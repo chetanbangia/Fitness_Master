@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { api, type DayLog, type Summary } from "@/lib/api";
-import { dayTitle, shiftDay, today } from "@/lib/date";
+import { dayTitle, shiftDay, timeAgo, today } from "@/lib/date";
 import { useAuth } from "@/lib/auth";
 import { COMPONENT_META } from "@/lib/meta";
 import { ScoreBars, ScoreRing } from "@/components/charts";
@@ -10,7 +11,7 @@ import { KINDS, LogSheet, type LogKind } from "@/components/LogSheets";
 import { Card, cx, IconBadge, List, Row, Section, Spinner, useToast } from "@/components/ui";
 
 export default function TodayPage() {
-  const { user, profile } = useAuth();
+  const { user, profile, refresh } = useAuth();
   const toast = useToast();
   const [date, setDate] = useState(today());
   const [day, setDay] = useState<DayLog | null>(null);
@@ -22,10 +23,11 @@ export default function TodayPage() {
     const [d, s] = await Promise.all([
       api<DayLog>(`/logs/day?date=${date}`),
       api<Summary>(`/analysis/summary?days=1&end=${date}`),
+      refresh(), // keeps "last synced" and goals current
     ]);
     setDay(d);
     setStats(s);
-  }, [date]);
+  }, [date, refresh]);
 
   useEffect(() => {
     setDay(null);
@@ -127,27 +129,22 @@ export default function TodayPage() {
         </div>
       </Section>
 
-      {/* Apple Health */}
-      {day && Object.keys(day.health).length > 0 && (
-        <Section title="From iPhone · Apple Health">
-          <Card className="grid grid-cols-3 gap-2 p-4 text-center">
-            {[
-              ["steps", "Steps", (v: number) => Math.round(v).toLocaleString("en-IN")],
-              ["distance_km", "Distance", (v: number) => `${v.toFixed(1)} km`],
-              ["active_energy_kcal", "Active kcal", (v: number) => Math.round(v).toString()],
-              ["flights", "Floors", (v: number) => Math.round(v).toString()],
-              ["sleep_hours", "Sleep", (v: number) => `${v.toFixed(1)} h`],
-              ["exercise_minutes", "Workout", (v: number) => `${Math.round(v)} min`],
-            ]
-              .filter(([k]) => day.health[k as string] != null)
-              .map(([k, label, fmt]) => (
-                <div key={k as string} className="rounded-xl bg-fill py-2.5">
-                  <div className="text-[17px] font-semibold tabular-nums">{(fmt as (v: number) => string)(day.health[k as string])}</div>
-                  <div className="text-[12px] text-ink2">{label as string}</div>
-                </div>
-              ))}
-          </Card>
-        </Section>
+      {/* iPhone Fitness app (Apple Health) */}
+      {day && (Object.keys(day.health).length > 0 || day.exercise.some((e) => e.source === "apple")) ? (
+        <FitnessCard day={day} moveGoal={profile?.moveGoalKcal ?? 400} stepGoal={profile?.stepGoal ?? 8000} />
+      ) : (
+        user && !user.lastSyncAt && date === today() && (
+          <Section>
+            <Link href="/connect" className="pressable flex items-center gap-3 rounded-2xl bg-card p-4">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff375f] to-[#ff9f0a] text-[22px]">❤️</span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[17px] font-semibold">Connect iPhone Fitness</span>
+                <span className="block text-[14px] text-ink2">Fill in steps, distance and Move calories automatically</span>
+              </span>
+              <span className="text-[22px] text-ink2">›</span>
+            </Link>
+          </Section>
+        )
       )}
 
       {/* Entries */}
@@ -259,7 +256,7 @@ function Entries({
                 key={e.id}
                 icon={<IconBadge emoji="🏋️" color={color("exercise")} />}
                 label={e.name}
-                detail={`${e.durationMin} min · ${e.intensity}${e.notes ? ` · ${e.notes}` : ""}`}
+                detail={`${e.source === "apple" ? "Fitness app · " : ""}${e.durationMin} min · ${e.intensity}${e.notes ? ` · ${e.notes}` : ""}`}
                 value={`${e.caloriesBurned} kcal`}
                 onClick={() => onDelete("exercise", e.id, e.name)}
               />
@@ -326,5 +323,65 @@ function Entries({
       )}
       <div className={cx("h-2")} />
     </>
+  );
+}
+
+/** The day's numbers from the iPhone Fitness app, with progress towards the Move and step goals. */
+function FitnessCard({ day, moveGoal, stepGoal }: { day: DayLog; moveGoal: number; stepGoal: number }) {
+  const { user } = useAuth();
+  const h = day.health;
+  const workouts = day.exercise.filter((e) => e.source === "apple");
+  const bars: { label: string; value: number | undefined; goal?: number; fmt: (v: number) => string; color: string }[] = [
+    { label: "Move", value: h.active_energy_kcal, goal: moveGoal, fmt: (v) => `${Math.round(v)} kcal`, color: "#fa114f" },
+    { label: "Steps", value: h.steps, goal: stepGoal, fmt: (v) => Math.round(v).toLocaleString("en-IN"), color: "#0a84ff" },
+  ];
+  const extras: [string, string][] = [
+    h.distance_km != null ? ["Distance", `${h.distance_km.toFixed(1)} km`] : null,
+    h.flights != null ? ["Floors", String(Math.round(h.flights))] : null,
+    h.exercise_minutes != null ? ["Exercise", `${Math.round(h.exercise_minutes)} min`] : null,
+    workouts.length ? ["Workouts", String(workouts.length)] : null,
+    h.sleep_hours != null ? ["Sleep", `${h.sleep_hours.toFixed(1)} h`] : null,
+  ].filter((x): x is [string, string] => !!x);
+
+  return (
+    <Section title="iPhone Fitness" footer={`Synced ${timeAgo(user?.lastSyncAt ?? null).toLowerCase()}`}>
+      <Card className="p-4">
+        <div className="space-y-3">
+          {bars
+            .filter((b) => b.value != null)
+            .map((b) => {
+              const pct = b.goal ? Math.min(100, (b.value! / b.goal) * 100) : 0;
+              return (
+                <div key={b.label}>
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-[15px] font-semibold">{b.label}</span>
+                    <span className="text-[15px] tabular-nums">
+                      {b.fmt(b.value!)}
+                      <span className="text-ink2"> / {b.fmt(b.goal!)}</span>
+                      {b.value! >= b.goal! && <span className="ml-1 text-good-ink">✓</span>}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-fill">
+                    <div className="h-full rounded-full" style={{ width: `${pct}%`, background: b.color }} />
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+        {extras.length > 0 && (
+          <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+            {extras.map(([l, v]) => (
+              <div key={l} className="rounded-xl bg-fill py-2">
+                <div className="text-[16px] font-semibold tabular-nums">{v}</div>
+                <div className="text-[11px] text-ink2">{l}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        <Link href="/connect" className="mt-3 block text-[15px] text-accent">
+          Sync settings ›
+        </Link>
+      </Card>
+    </Section>
   );
 }

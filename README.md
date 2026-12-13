@@ -31,7 +31,10 @@ iPhone Shortcut (nightly Health sync) ──► Render: Express API (backend/) �
   daily burn, energy balance (kcal/day) and expected weight change per week. Also tracks a protein target
   (0.83 g/kg, more if you train), heavy drinking days (6+ drinks), weight trend, logging streak, and leads with
   the one area to focus on.
-- **Apple Health sync** through an iOS Shortcut. The Health Auto Export app also works.
+- **iPhone Fitness sync** (Apple Health): a guided **Connect** page (Today → Connect iPhone Fitness) with
+  copy-ready steps and a live "Connected" check. Steps, distance, Move calories, floors, weight and
+  workouts arrive through a free iOS Shortcut or the Health Auto Export app. Today shows Move and
+  step progress against your goals.
 - **Members and a separate admin dashboard**: members (e.g. Chetan and Nilesh) each log their own day and see
   only their own analysis. The admin is a dashboard-only login at **/admin**: it never logs data, isn't counted
   as a member, and has its own Log out so you can switch to a member account.

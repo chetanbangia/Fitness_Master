@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, API_URL, type Profile } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { api, type Profile } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { timeAgo } from "@/lib/date";
 import { bmiBand, bmiOf, healthyWeightRange } from "@/lib/meta";
 import { Button, ErrorText, Field, IconBadge, LargeTitle, List, Row, Section, Segmented, Sheet, TextInput, Toggle, useToast } from "@/components/ui";
 
-type Form = Record<"name" | "age" | "heightCm" | "weightKg" | "calorieGoal" | "stepGoal" | "waterGoalMl" | "sleepGoalHours", string> & {
+type Form = Record<"name" | "age" | "heightCm" | "weightKg" | "calorieGoal" | "stepGoal" | "waterGoalMl" | "sleepGoalHours" | "moveGoalKcal", string> & {
   gender: Profile["gender"];
 };
 
@@ -16,11 +17,9 @@ const str = (v: number | null | undefined) => (v == null ? "" : String(v));
 export default function ProfilePage() {
   const { user, profile, refresh, logout } = useAuth();
   const toast = useToast();
+  const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
-  const [sync, setSync] = useState<{ apiKey: string; lastSyncAt: string | null } | null>(null);
-  const [showKey, setShowKey] = useState(false);
-  const [guide, setGuide] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
 
   useEffect(() => {
@@ -35,12 +34,9 @@ export default function ProfilePage() {
       stepGoal: str(profile.stepGoal),
       waterGoalMl: str(profile.waterGoalMl),
       sleepGoalHours: str(profile.sleepGoalHours),
+      moveGoalKcal: str(profile.moveGoalKcal),
     });
   }, [profile, user]);
-
-  useEffect(() => {
-    api<{ apiKey: string; lastSyncAt: string | null }>("/me/api-key").then(setSync).catch(() => {});
-  }, []);
 
   if (!form || !profile || !user) return null;
 
@@ -62,6 +58,7 @@ export default function ProfilePage() {
           stepGoal: n(form.stepGoal) ?? undefined,
           waterGoalMl: n(form.waterGoalMl) ?? undefined,
           sleepGoalHours: n(form.sleepGoalHours) ?? undefined,
+          moveGoalKcal: n(form.moveGoalKcal) ?? undefined,
         },
       });
       await refresh();
@@ -80,23 +77,6 @@ export default function ProfilePage() {
     } catch (e) {
       toast((e as Error).message, "error");
     }
-  };
-
-  const copy = async (text: string, what: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(`${what} copied`);
-    } catch {
-      toast("Couldn't copy. Long-press to select it.", "error");
-    }
-  };
-
-  const regenerate = async () => {
-    if (!confirm("Create a new key? Your iPhone Shortcut will stop syncing until you paste the new key into it.")) return;
-    const r = await api<{ apiKey: string }>("/me/api-key/regenerate", { method: "POST" });
-    setSync({ apiKey: r.apiKey, lastSyncAt: sync?.lastSyncAt ?? null });
-    setShowKey(true);
-    toast("New key created");
   };
 
   const bmi = bmiOf(profile.weightKg, profile.heightCm);
@@ -153,31 +133,22 @@ export default function ProfilePage() {
           <Field label="Steps" inputMode="numeric" value={form.stepGoal} onChange={set("stepGoal")} />
           <Field label="Water" inputMode="numeric" value={form.waterGoalMl} onChange={set("waterGoalMl")} suffix="ml" />
           <Field label="Sleep" inputMode="decimal" value={form.sleepGoalHours} onChange={set("sleepGoalHours")} suffix="h" />
+          <Field label="Move" inputMode="numeric" value={form.moveGoalKcal} onChange={set("moveGoalKcal")} suffix="kcal" />
         </List>
         <Button className="mt-3 w-full" loading={saving} onClick={save}>
           Save
         </Button>
       </Section>
 
-      <Section title="iPhone · Apple Health sync" footer="A daily iOS Shortcut sends your steps, distance, active energy and sleep from the Fitness app.">
+      <Section title="iPhone Fitness" footer="Steps, distance, Move calories and workouts from your iPhone's Fitness app.">
         <List>
-          <Row icon={<IconBadge emoji="❤️" color="#ff375f33" />} label="Last sync" value={timeAgo(sync?.lastSyncAt ?? null)} />
-          <Row icon={<IconBadge emoji="📘" color="#0a84ff33" />} label="How to set it up" chevron onClick={() => setGuide(true)} />
           <Row
-            icon={<IconBadge emoji="🔗" color="#64d2ff33" />}
-            label="Sync URL"
-            detail={`${API_URL}/health/sync`}
-            right={<span className="text-[15px] text-accent">Copy</span>}
-            onClick={() => copy(`${API_URL}/health/sync`, "URL")}
+            icon={<IconBadge emoji="❤️" color="#ff375f33" />}
+            label={user.lastSyncAt ? "Connected" : "Connect iPhone Fitness"}
+            detail={user.lastSyncAt ? `Last sync ${timeAgo(user.lastSyncAt).toLowerCase()}` : "Set up in about 5 minutes"}
+            chevron
+            onClick={() => router.push("/connect")}
           />
-          <Row
-            icon={<IconBadge emoji="🔑" color="#ffd60a33" />}
-            label="Your API key"
-            detail={sync ? (showKey ? sync.apiKey : "••••••••••••••••") : "…"}
-            right={<span className="text-[15px] text-accent">{showKey ? "Copy" : "Show"}</span>}
-            onClick={() => (showKey && sync ? copy(sync.apiKey, "Key") : setShowKey(true))}
-          />
-          <Row label={<span className="text-accent">Create new key</span>} onClick={regenerate} />
         </List>
       </Section>
 
@@ -208,62 +179,8 @@ export default function ProfilePage() {
         </List>
       </Section>
 
-      <SyncGuide open={guide} onClose={() => setGuide(false)} />
       <PasswordSheet open={pwOpen} hasPassword={user.hasPassword} onClose={() => setPwOpen(false)} onDone={refresh} />
     </div>
-  );
-}
-
-function SyncGuide({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const steps: [string, React.ReactNode][] = [
-    ["Open Shortcuts", <>Open the <b>Shortcuts</b> app → tap <b>+</b> to make a new shortcut. Name it <b>Vitals Sync</b>.</>],
-    [
-      "Read today's health",
-      <>
-        Add <b>Find Health Samples</b> actions for: <b>Steps</b>, <b>Walking + Running Distance</b>, <b>Active Energy</b>, <b>Flights Climbed</b>,{" "}
-        <b>Sleep</b> (each filtered to <i>Start Date is today</i>). After each, add <b>Calculate Statistics → Sum</b>.
-      </>,
-    ],
-    [
-      "Build the data",
-      <>
-        Add <b>Dictionary</b> with keys <code>steps</code>, <code>distance_km</code>, <code>active_energy_kcal</code>, <code>flights</code>,{" "}
-        <code>sleep_hours</code> and set each value to the matching Sum.
-      </>,
-    ],
-    [
-      "Send it",
-      <>
-        Add <b>Get Contents of URL</b>: paste your <b>Sync URL</b>, Method <b>POST</b>, add Header <code>X-API-Key</code> = your API key, Request Body{" "}
-        <b>JSON</b> → the Dictionary.
-      </>,
-    ],
-    [
-      "Run it every night",
-      <>
-        Go to <b>Automation</b> → <b>+</b> → <b>Time of Day</b> → 11:30 PM daily → <b>Run Immediately</b> → choose <b>Vitals Sync</b>.
-      </>,
-    ],
-    ["Allow access", <>Run it once by hand and tap <b>Allow</b> when iOS asks for Health access. Your Profile will show &quot;Last sync: Just now&quot;.</>],
-  ];
-  return (
-    <Sheet open={open} onClose={onClose} title="iPhone Sync Setup">
-      <div className="space-y-3">
-        {steps.map(([t, body], i) => (
-          <div key={i} className="flex gap-3 rounded-2xl bg-card p-4">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-[14px] font-bold text-white">{i + 1}</span>
-            <div>
-              <p className="text-[16px] font-semibold">{t}</p>
-              <p className="mt-0.5 text-[15px] leading-snug text-ink2 [&_b]:text-ink [&_code]:rounded [&_code]:bg-fill [&_code]:px-1 [&_code]:text-[13px]">{body}</p>
-            </div>
-          </div>
-        ))}
-        <p className="px-1 text-[13px] text-ink2">
-          Tip: iPhone keeps Health data locked while the phone is locked, so pick a time you&apos;re usually still using your phone. Sending the same day twice just
-          updates it.
-        </p>
-      </div>
-    </Sheet>
   );
 }
 

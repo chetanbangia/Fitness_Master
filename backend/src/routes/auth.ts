@@ -207,6 +207,7 @@ const profileSchema = z.object({
   stepGoal: z.number().int().min(1000).max(50000).optional(),
   waterGoalMl: z.number().int().min(500).max(8000).optional(),
   sleepGoalHours: z.number().min(4).max(12).optional(),
+  moveGoalKcal: z.number().int().min(50).max(3000).optional(),
   shareWithAdmin: z.boolean().optional(),
 });
 

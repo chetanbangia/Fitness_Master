@@ -10,7 +10,13 @@
  *    { "data": { "metrics": [ { "name": "step_count", "units": "count",
  *        "data": [ { "date": "2026-12-13 00:00:00 +0530", "qty": 812 }, ... ] } ] } }
  *
- * Re-sending the same day overwrites that day's values (no duplicates).
+ *    Workouts from the Fitness app come in `data.workouts`.
+ *
+ * Workouts (either format) become exercise entries marked as coming from the Fitness app.
+ * Simple format: "workouts": [{ "name": "Outdoor Walk", "start": "2026-12-13 07:30",
+ *   "duration_min": 32, "calories_kcal": 180, "distance_km": 3.1 }]
+ *
+ * Re-sending the same day overwrites that day's values, and the same workout is never added twice.
  */
 import { Router } from "express";
 import { ah, formatDay, HttpError, parseDay, prisma } from "../lib.js";
@@ -70,17 +76,102 @@ function parseHealthAutoExport(body: any): Map<string, Partial<Record<Metric, nu
   return byDay;
 }
 
+// ---------- Workouts ----------
+
+interface Workout {
+  key: string;
+  day: string;
+  name: string;
+  durationMin: number;
+  kcal: number | null;
+  distanceKm: number | null;
+}
+
+/** A number, or a Health Auto Export quantity like { qty: 300, units: "kcal" }, converted to kcal / km. */
+function quantity(v: unknown, kind: "energy" | "distance"): number | null {
+  const obj = v && typeof v === "object" ? (v as { qty?: unknown; units?: unknown }) : null;
+  let n = toNumber(obj ? obj.qty : v);
+  if (n == null) return null;
+  const units = String(obj?.units ?? "").toLowerCase();
+  if (kind === "energy" && units === "kj") n = n / 4.184;
+  if (kind === "distance" && units === "mi") n = n * 1.60934;
+  if (kind === "distance" && units === "m") n = n / 1000;
+  return n;
+}
+
+/** "2026-12-13 07:30:00 +0530" or ISO → epoch ms. */
+function timeOf(s: string): number | null {
+  const iso = s.trim().replace(" ", "T").replace(/\s*([+-]\d{2}):?(\d{2})$/, "$1:$2");
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : null;
+}
+
+function parseWorkouts(list: unknown, fallbackDay: string, minutesField: boolean): Workout[] {
+  if (!Array.isArray(list)) return [];
+  const out: Workout[] = [];
+  for (const w of list) {
+    if (!w || typeof w !== "object") continue;
+    const name = String(w.name ?? w.type ?? "Workout").trim().slice(0, 80) || "Workout";
+    const start = typeof w.start === "string" ? w.start : "";
+    const day = dayOf(start) ?? fallbackDay;
+    // Simple format sends minutes; Health Auto Export sends seconds (or start/end)
+    let minutes = minutesField ? toNumber(w.duration_min ?? w.duration) : (toNumber(w.duration) ?? 0) / 60;
+    const s = start ? timeOf(start) : null;
+    const e = typeof w.end === "string" ? timeOf(w.end) : null;
+    if (!minutes && s != null && e != null && e > s) minutes = (e - s) / 60000;
+    if (!minutes || minutes < 1 || minutes > 600) continue;
+    out.push({
+      key: "apple:" + String(w.id ?? `${start || day}|${name}`).slice(0, 150),
+      day,
+      name,
+      durationMin: Math.round(minutes),
+      kcal: quantity(w.calories_kcal ?? w.active_energy_kcal ?? w.activeEnergyBurned ?? w.activeEnergy ?? w.totalEnergy, "energy"),
+      distanceKm: quantity(w.distance_km ?? w.distance, "distance"),
+    });
+  }
+  return out;
+}
+
+async function saveWorkouts(userId: string, workouts: Workout[]) {
+  if (!workouts.length) return 0;
+  const profile = await prisma.profile.findUnique({ where: { userId } });
+  const weight = profile?.weightKg ?? 70;
+  for (const w of workouts) {
+    // No calories from the phone? Estimate with a moderate MET of 5.
+    const kcal = w.kcal ?? 5 * weight * (w.durationMin / 60);
+    const perMin = kcal / w.durationMin;
+    const data = {
+      date: parseDay(w.day),
+      name: w.name,
+      durationMin: w.durationMin,
+      intensity: perMin >= 10 ? "high" : perMin <= 4 ? "low" : "moderate",
+      caloriesBurned: Math.round(kcal),
+      notes: w.distanceKm ? `${Math.round(w.distanceKm * 100) / 100} km` : null,
+    };
+    await prisma.exerciseLog.upsert({
+      where: { userId_externalId: { userId, externalId: w.key } },
+      create: { userId, ...data, source: "apple", externalId: w.key },
+      update: data,
+    });
+  }
+  return workouts.length;
+}
+
 healthRouter.post(
   "/sync",
   requireApiKey,
   ah(async (req, res) => {
     const body = req.body ?? {};
     let byDay: Map<string, Partial<Record<Metric, number>>>;
+    let workouts: Workout[];
+    const today = typeof body.date === "string" && dayOf(body.date) ? dayOf(body.date)! : formatDay(new Date());
 
-    if (body.data?.metrics) {
+    if (body.data?.metrics || body.data?.workouts) {
       byDay = parseHealthAutoExport(body);
+      workouts = parseWorkouts(body.data?.workouts, today, false);
     } else {
-      const date = typeof body.date === "string" && body.date ? body.date.slice(0, 10) : formatDay(new Date());
+      workouts = parseWorkouts(body.workouts, today, true);
+      const date = today;
       const values: Partial<Record<Metric, number>> = {};
       for (const k of METRICS) {
         const v = toNumber(body[k]);
@@ -103,9 +194,10 @@ healthRouter.post(
         saved++;
       }
     }
-    if (saved === 0) throw new HttpError(400, "No health values found in the request");
+    const workoutCount = await saveWorkouts(userId, workouts);
+    if (saved === 0 && workoutCount === 0) throw new HttpError(400, "No health values found in the request");
 
     await prisma.user.update({ where: { id: userId }, data: { lastSyncAt: new Date() } });
-    res.json({ ok: true, saved, days: [...byDay.keys()] });
+    res.json({ ok: true, saved, workouts: workoutCount, days: [...byDay.keys()] });
   }),
 );

@@ -50,6 +50,7 @@ model Profile {
   stepGoal       Int     @default(8000)
   waterGoalMl    Int     @default(2500)
   sleepGoalHours Float   @default(7.5)
+  moveGoalKcal   Int     @default(400) // Fitness app Move ring: active calories per day
   shareWithAdmin Boolean @default(true)
 }
 
@@ -156,8 +157,11 @@ model ExerciseLog {
   intensity      String // low | moderate | high
   caloriesBurned Float
   notes          String?
+  source         String   @default("manual") // manual | apple (imported from the iPhone Fitness app)
+  externalId     String? // id of the imported workout, so re-syncing never duplicates it
   createdAt      DateTime @default(now())
 
+  @@unique([userId, externalId])
   @@index([userId, date])
 }
 
