@@ -144,8 +144,8 @@ export default function ProfilePage() {
         <List>
           <Row
             icon={<IconBadge emoji="❤️" color="#ff375f33" />}
-            label={user.lastSyncAt ? "Connected" : "Connect iPhone Fitness"}
-            detail={user.lastSyncAt ? `Last sync ${timeAgo(user.lastSyncAt).toLowerCase()}` : "Set up in about 5 minutes"}
+            label={user.lastSyncAt ? "iPhone Health data" : "Add iPhone Health data"}
+            detail={user.lastSyncAt ? `Updated ${timeAgo(user.lastSyncAt).toLowerCase()} · tap to import newer data` : "Import from the Health app in about a minute"}
             chevron
             onClick={() => router.push("/connect")}
           />
