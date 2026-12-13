@@ -1,4 +1,23 @@
-# iPhone → Vitals sync
+# iPhone → Vitals
+
+## Easiest: import from the Health app (free, about a minute)
+
+No Shortcut and no app to install. On the iPhone:
+
+1. Open the **Health** app and tap your **photo** at the top right.
+2. Scroll to the bottom → **Export All Health Data** → **Export**, and wait while it gets ready.
+3. **Save to Files** → **Save**.
+4. In Vitals: **Profile → iPhone Health → Choose the export file**, and pick `export.zip`.
+
+Vitals reads the file on the phone and saves the daily totals for the past year: steps, distance,
+Move calories, floors, exercise minutes, weight and workouts. Only those totals are sent; the file
+stays on the phone. Steps counted by both an iPhone and an Apple Watch aren't added twice. Repeat
+whenever you want fresh numbers (weekly is plenty); importing again just updates the same days.
+
+## Automatic sync (advanced)
+
+The rest of this guide sets up automatic syncing instead, for people who want it.
+
 
 Apple Health data never leaves the iPhone by itself, so the phone sends today's numbers (the
 Fitness app writes them into Health) to Vitals. Use the free Shortcut below or the Health Auto

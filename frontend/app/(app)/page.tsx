@@ -183,8 +183,8 @@ export default function TodayPage() {
                 </svg>
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[17px] font-semibold">Connect iPhone Fitness</span>
-                <span className="block text-[14px] text-ink2">Fill in steps, distance and Move calories automatically</span>
+                <span className="block text-[17px] font-semibold">Add your iPhone Health data</span>
+                <span className="block text-[14px] text-ink2">Steps, distance and Move calories, imported in about a minute</span>
               </span>
               <span className="text-[22px] text-ink2">›</span>
             </Link>
@@ -440,7 +440,7 @@ function FitnessCard({ day, moveGoal, stepGoal }: { day: DayLog; moveGoal: numbe
   ].filter((x): x is [string, string] => !!x);
 
   return (
-    <Section title="iPhone Fitness" footer={`Synced ${timeAgo(user?.lastSyncAt ?? null).toLowerCase()}`}>
+    <Section title="iPhone Fitness" footer={`Updated ${timeAgo(user?.lastSyncAt ?? null).toLowerCase()}`}>
       <Card className="p-4">
         <ActivityRings rings={rings} />
         {extras.length > 0 && (
@@ -454,7 +454,7 @@ function FitnessCard({ day, moveGoal, stepGoal }: { day: DayLog; moveGoal: numbe
           </div>
         )}
         <Link href="/connect" className="mt-3.5 block text-[15px] font-medium text-accent">
-          Sync settings ›
+          Import newer data ›
         </Link>
       </Card>
     </Section>

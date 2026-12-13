@@ -6,14 +6,15 @@ import QRCode from "qrcode";
 import { api, API_URL, type DayLog } from "@/lib/api";
 import { timeAgo, today } from "@/lib/date";
 import { Button, Card, cx, LargeTitle, List, Row, Section, Segmented, Spinner, useToast } from "@/components/ui";
+import { HealthImportCard } from "@/components/HealthImport";
 
 type Method = "shortcut" | "autoexport";
 
 /**
- * Connect the iPhone Fitness app (Apple Health) to Vitals.
- * A web app can't read Apple Health directly, so the phone sends the numbers to the person's
- * personal sync link: with a free Apple Shortcut, or with the Health Auto Export app.
- * The link carries the person's key, so there are no headers or JSON to set up.
+ * Bring iPhone Fitness data (Apple Health) into Vitals.
+ * A web app can't read Apple Health directly. The easy way is importing the Health app's export
+ * file, read right here on the phone. For people who want it automatic, the advanced section has the
+ * personal sync link for a Shortcut or the Health Auto Export app.
  */
 export default function ConnectPage() {
   const toast = useToast();
@@ -21,6 +22,7 @@ export default function ConnectPage() {
   const [key, setKey] = useState<string | null>(null);
   const [lastSync, setLastSync] = useState<string | null | undefined>(undefined);
   const [todayData, setTodayData] = useState<DayLog | null>(null);
+  const [advanced, setAdvanced] = useState(false);
   const firstSync = useRef<string | null | undefined>(undefined);
 
   const loadToday = useCallback(() => api<DayLog>(`/logs/day?date=${today()}`).then(setTodayData).catch(() => {}), []);
@@ -53,6 +55,14 @@ export default function ConnectPage() {
     };
   }, [loadToday, toast]);
 
+  // After an import: show the new status right away (and don't announce it twice)
+  const refreshStatus = async () => {
+    const r = await api<{ apiKey: string; lastSyncAt: string | null }>("/me/api-key").catch(() => null);
+    if (!r) return;
+    firstSync.current = r.lastSyncAt;
+    setLastSync(r.lastSyncAt);
+  };
+
   const copy = async (text: string, what: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -73,7 +83,6 @@ export default function ConnectPage() {
   const link = key ? `${API_URL}/health/sync/${key}` : "";
   // What the Shortcut opens: the link plus today's numbers. The person drops a variable after each "=".
   const shortcutUrl = link ? `${link}?tz=${encodeURIComponent(tz || "Asia/Kolkata")}&steps=&km=&kcal=` : "";
-  const connected = !!lastSync;
 
   return (
     <div>
@@ -82,7 +91,7 @@ export default function ConnectPage() {
           ‹ Profile
         </Link>
       </div>
-      <LargeTitle title="iPhone Fitness" subtitle="Connect Apple Health" />
+      <LargeTitle title="iPhone Health" subtitle="Your Fitness data in Vitals" />
 
       <Section>
         <StatusCard lastSync={lastSync} day={todayData} />
@@ -91,111 +100,26 @@ export default function ConnectPage() {
       <OpenOnPhone />
 
       <Section
-        title="Your sync link"
-        footer="This one link is all your iPhone needs. It's personal: anyone who has it can send data to your account, so don't share it."
+        title="Import from the Health app"
+        footer="Do it again whenever you want fresh numbers. Once a week keeps your charts up to date. Only daily totals are sent to Vitals; the file itself stays on your phone."
       >
-        <Card className="p-4">
-          <div className="break-all rounded-2xl bg-fill px-3.5 py-3 font-mono text-[12.5px] leading-relaxed text-ink2">
-            {link ? (
-              <>
-                {API_URL}/health/sync/
-                <span className="text-ink">
-                  {key!.slice(0, 7)}••••••{key!.slice(-4)}
-                </span>
-              </>
-            ) : (
-              "…"
-            )}
-          </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <Button onClick={() => link && copy(link, "Sync link")} disabled={!link}>
-              Copy link
-            </Button>
-            <Button variant="secondary" onClick={() => link && window.open(link, "_blank")} disabled={!link}>
-              Test link
-            </Button>
-          </div>
-        </Card>
+        <HealthImportCard
+          onImported={() => {
+            loadToday();
+            refreshStatus();
+          }}
+        />
       </Section>
 
-      <div className="px-4 pb-3">
-        <Segmented
-          value={method}
-          onChange={setMethod}
-          options={[
-            { value: "shortcut", label: "Free Shortcut" },
-            { value: "autoexport", label: "Auto Export app" },
-          ]}
-        />
-      </div>
-
-      {method === "shortcut" ? (
-        <Steps
-          footer="iPhone locks Health data while the phone is locked, so a sync can't read it then. Pick times you're usually using your phone. Sending the same day again just updates it."
-          steps={[
-            ["Create the shortcut", <>On your iPhone open <b>Shortcuts</b> → <b>+</b> → name it <b>Vitals Sync</b>.</>],
-            [
-              "Read today's numbers",
-              <>
-                Add <b>Find Health Samples</b> → <b>Steps</b>, <b>Start Date is Today</b>, then <b>Calculate Statistics</b> → <b>Sum</b>.
-                <br />
-                Do the same for <b>Walking + Running Distance</b> (km) and <b>Active Energy</b>.
-              </>,
-            ],
-            [
-              "Send them to Vitals",
-              <>
-                Add <b>Get Contents of URL</b> and paste <CopyChip text={shortcutUrl} label="Shortcut link" onCopy={copy} />.
-                <br />
-                Tap after <code>steps=</code>, <code>km=</code> and <code>kcal=</code> and insert the matching <b>Statistics</b> result. Nothing else to set: no
-                headers, no JSON.
-              </>,
-            ],
-            ["Run it once", <>Tap ▶︎ and allow access to Health. The status at the top of this page turns green when the data arrives.</>],
-            [
-              "Make it automatic",
-              <>
-                <b>Automation</b> tab → <b>+</b> → <b>Time of Day</b> → <b>10:30 PM</b>, Daily → <b>Run Immediately</b> → <b>Vitals Sync</b>.
-                <br />
-                For updates during the day, add one more: <b>App</b> → <b>WhatsApp</b> (or any app you open often) → <b>Is Opened</b> → Run Immediately → Vitals Sync.
-              </>,
-            ],
-          ]}
-        />
-      ) : (
-        <Steps
-          footer="Health Auto Export is a third-party app that syncs in the background and also sends your workouts. Its REST API automation needs the app's paid upgrade (check the price in the App Store). Menu names can differ slightly between versions."
-          steps={[
-            ["Install the app", <>Get <b>Health Auto Export – JSON+CSV</b> from the App Store and allow it to read Health.</>],
-            [
-              "Paste your link",
-              <>
-                <b>Automations</b> → <b>+</b> → <b>REST API</b>. URL: <CopyChip text={link} label="Sync link" onCopy={copy} />
-                <br />
-                No headers needed: the link already identifies you.
-              </>,
-            ],
-            [
-              "Choose the data",
-              <>
-                Format <b>JSON</b>. <b>Health Metrics</b>: Step Count, Walking + Running Distance, Active Energy, Flights Climbed, Weight. Turn on <b>Workouts</b> too.
-                Date range <b>Today</b>.
-              </>,
-            ],
-            ["Turn it on", <>Sync every hour, enable it, and tap <b>Manual Export</b> once. The status at the top turns green.</>],
-          ]}
-        />
-      )}
-
-      <Section title="What gets synced" footer="An iPhone 16 on its own measures steps, distance, floors and active energy (your Move ring). Exercise minutes and heart rate need an Apple Watch.">
+      <Section title="What comes in" footer="An iPhone on its own measures steps, distance, floors and Move calories. Exercise minutes need an Apple Watch.">
         <Card className="grid grid-cols-3 gap-2 p-3 text-center text-[13px]">
           {[
             ["👟", "Steps"],
             ["📍", "Distance"],
-            ["🔥", "Move (active kcal)"],
-            ["🪜", "Floors*"],
-            ["🏋️", "Workouts*"],
-            ["⚖️", "Weight*"],
+            ["🔥", "Move calories"],
+            ["🪜", "Floors"],
+            ["🏋️", "Workouts"],
+            ["⚖️", "Weight"],
           ].map(([e, l]) => (
             <div key={l} className="rounded-xl bg-fill px-1 py-2.5">
               <div className="text-[20px]">{e}</div>
@@ -203,17 +127,119 @@ export default function ConnectPage() {
             </div>
           ))}
         </Card>
-        <p className="mt-2 px-4 text-[13px] text-ink2">
-          *Sent by the Auto Export app. The free Shortcut sends steps, distance and active energy (add <code>&amp;floors=</code> to its link if you want floors too).
-        </p>
       </Section>
 
+      {/* The automatic options need more setup, so they're tucked away for people who want them */}
       <Section>
         <List>
-          <Row label={<span className="text-accent">Create a new link</span>} detail="Use this if your link leaked. You'll need to give the new one to your Shortcut or app." onClick={regenerate} />
+          <Row
+            label="Automatic sync (advanced)"
+            detail="Sends new numbers on its own. Needs a Shortcut or a paid app"
+            onClick={() => setAdvanced(!advanced)}
+            right={
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cx("shrink-0 text-ink2 transition-transform duration-300", advanced && "rotate-180")}>
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            }
+          />
         </List>
       </Section>
-      {!connected && lastSync !== undefined && <p className="px-8 pb-6 text-center text-[13px] text-ink2">Keep this page open while you set up. It checks for your first sync every few seconds.</p>}
+
+      {advanced && (
+        <div className="animate-rise">
+          <Section
+            title="Your sync link"
+            footer="This one link is all an automatic sync needs. It's personal: anyone who has it can send data to your account, so don't share it."
+          >
+            <Card className="p-4">
+              <div className="break-all rounded-2xl bg-fill px-3.5 py-3 font-mono text-[12.5px] leading-relaxed text-ink2">
+                {link ? (
+                  <>
+                    {API_URL}/health/sync/
+                    <span className="text-ink">
+                      {key!.slice(0, 7)}••••••{key!.slice(-4)}
+                    </span>
+                  </>
+                ) : (
+                  "…"
+                )}
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <Button onClick={() => link && copy(link, "Sync link")} disabled={!link}>
+                  Copy link
+                </Button>
+                <Button variant="secondary" onClick={() => link && window.open(link, "_blank")} disabled={!link}>
+                  Test link
+                </Button>
+              </div>
+            </Card>
+          </Section>
+
+          <div className="px-4 pb-3">
+            <Segmented
+              value={method}
+              onChange={setMethod}
+              options={[
+                { value: "shortcut", label: "Free Shortcut" },
+                { value: "autoexport", label: "Auto Export app" },
+              ]}
+            />
+          </div>
+
+          {method === "shortcut" ? (
+            <Steps
+              footer="iPhone locks Health data while the phone is locked, so a sync can't read it then. Pick times you're usually using your phone. Sending the same day again just updates it."
+              steps={[
+                ["Create the shortcut", <>On your iPhone open <b>Shortcuts</b> → <b>+</b> → name it <b>Vitals Sync</b>.</>],
+                [
+                  "Read today's numbers",
+                  <>
+                    Add <b>Find Health Samples</b> → <b>Steps</b>, <b>Start Date is Today</b>, then <b>Calculate Statistics</b> → <b>Sum</b>.
+                    <br />
+                    Do the same for <b>Walking + Running Distance</b> (km) and <b>Active Energy</b>.
+                  </>,
+                ],
+                [
+                  "Send them to Vitals",
+                  <>
+                    Add <b>Get Contents of URL</b> and paste <CopyChip text={shortcutUrl} label="Shortcut link" onCopy={copy} />.
+                    <br />
+                    Tap after <code>steps=</code>, <code>km=</code> and <code>kcal=</code> and insert the matching <b>Statistics</b> result.
+                  </>,
+                ],
+                ["Run it once", <>Tap ▶︎ and allow access to Health. The status at the top of this page updates when the data arrives.</>],
+                [
+                  "Make it automatic",
+                  <>
+                    <b>Automation</b> tab → <b>+</b> → <b>Time of Day</b> → <b>10:30 PM</b>, Daily → <b>Run Immediately</b> → <b>Vitals Sync</b>.
+                  </>,
+                ],
+              ]}
+            />
+          ) : (
+            <Steps
+              footer="Health Auto Export is a third-party app that syncs in the background, workouts included. Its REST API automation needs the app's paid upgrade (check the price in the App Store)."
+              steps={[
+                ["Install the app", <>Get <b>Health Auto Export – JSON+CSV</b> from the App Store and allow it to read Health.</>],
+                ["Paste your link", <><b>Automations</b> → <b>+</b> → <b>REST API</b>. URL: <CopyChip text={link} label="Sync link" onCopy={copy} /></>],
+                [
+                  "Choose the data",
+                  <>
+                    Format <b>JSON</b>. <b>Health Metrics</b>: Step Count, Walking + Running Distance, Active Energy, Flights Climbed, Weight. Turn on <b>Workouts</b> too.
+                  </>,
+                ],
+                ["Turn it on", <>Sync every hour, enable it, and tap <b>Manual Export</b> once.</>],
+              ]}
+            />
+          )}
+
+          <Section>
+            <List>
+              <Row label={<span className="text-accent">Create a new link</span>} detail="Use this if your link leaked. You'll need to give the new one to your Shortcut or app." onClick={regenerate} />
+            </List>
+          </Section>
+        </div>
+      )}
     </div>
   );
 }
@@ -255,14 +281,14 @@ function OpenOnPhone() {
   }
   return (
     <Section
-      title="Set up on your iPhone"
+      title="Do this on your iPhone"
       footer="Point the iPhone camera at the code. Your phone must be on the same Wi-Fi as this computer. If it doesn't load, allow Node.js through Windows Firewall."
     >
       <Card className="flex items-center gap-4 p-4">
         <div className="h-[116px] w-[116px] shrink-0 overflow-hidden rounded-xl bg-white p-1.5" dangerouslySetInnerHTML={{ __html: svg }} />
         <div className="min-w-0 text-[15px] leading-snug text-ink2">
           <p className="font-semibold text-ink">Scan to open this page on your phone</p>
-          <p className="mt-1">Log in there and follow the steps. Everything is set up on the iPhone.</p>
+          <p className="mt-1">The Health data is on your iPhone, so the import is done there. Log in and follow the steps.</p>
           <p className="mt-1.5 break-all font-mono text-[12px]">{target}</p>
         </div>
       </Card>
@@ -281,12 +307,10 @@ function StatusCard({ lastSync, day }: { lastSync: string | null | undefined; da
   if (!lastSync) {
     return (
       <Card className="flex items-center gap-3 p-4">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-fill">
-          <Spinner />
-        </span>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-fill text-[22px]">📲</span>
         <div>
-          <div className="text-[17px] font-semibold">Not connected yet</div>
-          <div className="text-[14px] text-ink2">Follow the steps below. This turns green when your iPhone sends its first data.</div>
+          <div className="text-[17px] font-semibold">No iPhone data yet</div>
+          <div className="text-[14px] text-ink2">Import it from the Health app below. It takes about a minute.</div>
         </div>
       </Card>
     );
@@ -304,8 +328,8 @@ function StatusCard({ lastSync, day }: { lastSync: string | null | undefined; da
       <div className="flex items-center gap-3">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-good text-[20px] font-bold text-white">✓</span>
         <div>
-          <div className="text-[17px] font-semibold">Connected</div>
-          <div className="text-[14px] text-ink2">Last sync {timeAgo(lastSync).toLowerCase()}</div>
+          <div className="text-[17px] font-semibold">iPhone data is in</div>
+          <div className="text-[14px] text-ink2">Last updated {timeAgo(lastSync).toLowerCase()}</div>
         </div>
       </div>
       <div className="mt-3 grid grid-cols-4 gap-1.5 text-center">
@@ -316,7 +340,7 @@ function StatusCard({ lastSync, day }: { lastSync: string | null | undefined; da
           </div>
         ))}
       </div>
-      <p className="mt-2 text-[12px] text-ink2">Today so far, from your iPhone.</p>
+      <p className="mt-2 text-[12px] text-ink2">Today, as of your last import or sync.</p>
     </Card>
   );
 }
@@ -352,3 +376,4 @@ function CopyChip({ text, label, onCopy }: { text: string; label: string; onCopy
     </button>
   );
 }
+

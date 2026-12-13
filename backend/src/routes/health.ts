@@ -26,7 +26,8 @@
 import os from "node:os";
 import { Router, type Request, type Response } from "express";
 import { ah, formatDay, HttpError, parseDay, prisma } from "../lib.js";
-import { requireApiKey } from "../auth.js";
+import { z } from "zod";
+import { requireApiKey, requireMember, requireUser } from "../auth.js";
 
 export const healthRouter = Router();
 
@@ -257,6 +258,50 @@ function linkWorks(req: Request, res: Response) {
 healthRouter.post("/sync", requireApiKey, ah(sync));
 healthRouter.post("/sync/:key", requireApiKey, ah(sync));
 healthRouter.get("/sync/:key", requireApiKey, ah(sync));
+
+/**
+ * Import from the iPhone Health app's "Export All Health Data" file. The web app reads the export
+ * on the phone and sends only daily totals and workouts here, in batches, as the logged-in member.
+ */
+const importSchema = z.object({
+  days: z
+    .array(
+      z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        values: z.record(z.string(), z.number().nonnegative().finite()),
+      }),
+    )
+    .max(400),
+  workouts: z.array(z.record(z.string(), z.unknown())).max(3000).default([]),
+});
+
+healthRouter.post(
+  "/import",
+  requireUser,
+  requireMember,
+  ah(async (req, res) => {
+    const body = importSchema.parse(req.body);
+    const userId = req.user!.id;
+    const known = new Set<string>(METRICS);
+    const upserts = body.days.flatMap((d) => {
+      const date = parseDay(d.date);
+      return Object.entries(d.values)
+        .filter(([metric]) => known.has(metric))
+        .map(([metric, value]) =>
+          prisma.healthMetric.upsert({
+            where: { userId_date_metric: { userId, date, metric } },
+            create: { userId, date, metric, value },
+            update: { value },
+          }),
+        );
+    });
+    // One transaction per batch is much faster than a commit per value
+    if (upserts.length) await prisma.$transaction(upserts);
+    const workouts = await saveWorkouts(userId, parseWorkouts(body.workouts, formatDay(new Date()), true));
+    if (upserts.length || workouts) await prisma.user.update({ where: { id: userId }, data: { lastSyncAt: new Date() } });
+    res.json({ ok: true, saved: upserts.length, workouts, days: body.days.length });
+  }),
+);
 
 /**
  * Development only: this computer's Wi-Fi addresses, so the Connect page can tell you
