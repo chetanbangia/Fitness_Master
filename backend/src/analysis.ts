@@ -16,6 +16,7 @@
  *  - Heavy drinking day: ≥ 6 standard drinks (60 g alcohol, WHO "heavy episodic")
  */
 import { addDays, formatDay, parseDay, prisma, round } from "./lib.js";
+import { targetsFor } from "./targets.js";
 
 export const WEIGHTS = {
   nutrition: 0.2,
@@ -34,6 +35,8 @@ export interface DayStats {
   components: Record<Component, number | null>;
   calories: number;
   protein: number;
+  carbs: number;
+  fat: number;
   caloriesBurned: number;
   waterMl: number;
   standardDrinks: number;
@@ -53,6 +56,8 @@ interface Goals {
   sleepGoalHours: number;
   /** Daily protein target in grams; null when body weight is unknown. */
   proteinG: number | null;
+  /** Grams of protein per kg the target is based on. */
+  proteinPerKg: number;
 }
 
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
@@ -189,6 +194,8 @@ async function loadDays(userId: string, from: Date, to: Date, goals: Goals): Pro
       components,
       calories: round(calories, 0),
       protein: round(f.reduce((s, r) => s + r.protein, 0), 0),
+      carbs: round(f.reduce((s, r) => s + r.carbs, 0), 0),
+      fat: round(f.reduce((s, r) => s + r.fat, 0), 0),
       // iPhone "active energy" already includes logged workouts, so take the larger of the two
       caloriesBurned: round(Math.max(ex.reduce((s, r) => s + r.caloriesBurned, 0), mt.active_energy_kcal ?? 0), 0),
       waterMl: round(waterMl, 0),
@@ -400,14 +407,13 @@ function buildInsights(
   if (goals.proteinG && cur.averages.protein != null) {
     const p = cur.averages.protein;
     const trains = cur.perWeek.exerciseMin >= 90 && cur.activeDays >= Math.min(3, n);
-    const weight = goals.proteinG / 0.83;
     out.push({
       tone: p >= goals.proteinG * 0.9 ? "good" : "warn",
       title: "Protein",
       text: [
-        `Average ${p} g/day on logged days (target ≈${goals.proteinG} g, 0.83 g per kg).`,
+        `Average ${p} g/day on logged days (target ${goals.proteinG} g, ${goals.proteinPerKg} g per kg).`,
         p < goals.proteinG * 0.9 && "Add dal, paneer, curd, eggs, chicken or soya to meals.",
-        trains && `Since you train regularly, ${Math.round(weight * 1.2)}–${Math.round(weight * 1.6)} g helps muscle recovery.`,
+        trains && goals.proteinPerKg < 1.6 && "Since you train regularly, setting your goal to “Build muscle” raises the target to help recovery.",
       ]
         .filter(Boolean)
         .join(" "),
@@ -499,8 +505,16 @@ export async function analyze(userId: string, endDay: string, days: number) {
     stepGoal: profile?.stepGoal ?? 8000,
     waterGoalMl: profile?.waterGoalMl ?? 2500,
     sleepGoalHours: profile?.sleepGoalHours ?? 7.5,
-    proteinG: profile?.weightKg ? Math.round(profile.weightKg * 0.83) : null,
+    proteinG: null,
+    proteinPerKg: 0.83,
   };
+  const targets = profile ? targetsFor(profile) : null;
+  if (targets) {
+    goals.proteinG = targets.proteinG;
+    goals.proteinPerKg = targets.proteinPerKg;
+  } else if (profile?.weightKg) {
+    goals.proteinG = Math.round(profile.weightKg * 0.83);
+  }
 
   const [cur, prev] = await Promise.all([loadDays(userId, from, to, goals), loadDays(userId, prevFrom, prevTo, goals)]);
   const curSum = summarize(cur);

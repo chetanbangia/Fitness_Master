@@ -2,20 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, type Profile } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { timeAgo } from "@/lib/date";
 import { bmiBand, bmiOf, healthyWeightRange } from "@/lib/meta";
-import { Button, ErrorText, Field, IconBadge, LargeTitle, List, Row, Section, Segmented, Sheet, TextInput, Toggle, useToast } from "@/components/ui";
+import { Button, ErrorText, Field, IconBadge, LargeTitle, List, Row, Section, Sheet, TextInput, Toggle, useToast } from "@/components/ui";
+import { ACTIVITY_META, GOAL_META } from "@/components/Targets";
 
-type Form = Record<"name" | "age" | "heightCm" | "weightKg" | "calorieGoal" | "stepGoal" | "waterGoalMl" | "sleepGoalHours" | "moveGoalKcal", string> & {
-  gender: Profile["gender"];
-};
+type Form = Record<"name" | "calorieGoal" | "stepGoal" | "waterGoalMl" | "sleepGoalHours" | "moveGoalKcal", string>;
 
 const str = (v: number | null | undefined) => (v == null ? "" : String(v));
 
 export default function ProfilePage() {
-  const { user, profile, refresh, logout } = useAuth();
+  const { user, profile, targets, refresh, logout } = useAuth();
   const toast = useToast();
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
@@ -26,10 +25,6 @@ export default function ProfilePage() {
     if (!profile || !user) return;
     setForm({
       name: user.name,
-      gender: profile.gender,
-      age: str(profile.age),
-      heightCm: str(profile.heightCm),
-      weightKg: str(profile.weightKg),
       calorieGoal: str(profile.calorieGoal),
       stepGoal: str(profile.stepGoal),
       waterGoalMl: str(profile.waterGoalMl),
@@ -50,10 +45,6 @@ export default function ProfilePage() {
         method: "PATCH",
         body: {
           name: form.name,
-          gender: form.gender,
-          age: n(form.age),
-          heightCm: n(form.heightCm),
-          weightKg: n(form.weightKg),
           calorieGoal: n(form.calorieGoal) ?? undefined,
           stepGoal: n(form.stepGoal) ?? undefined,
           waterGoalMl: n(form.waterGoalMl) ?? undefined,
@@ -105,29 +96,52 @@ export default function ProfilePage() {
         </List>
       </Section>
 
-      <Section title="About you" footer={bmi && healthy ? `BMI ${bmi.toFixed(1)}: ${bmiBand(bmi).label.toLowerCase()} (Asian adult cut-offs). Healthy weight for your height: ${healthy[0]}–${healthy[1]} kg.` : "Weight is used to estimate calories burned."}>
+      <Section
+        title="Body & goal"
+        footer={
+          bmi && healthy
+            ? `BMI ${bmi.toFixed(1)}: ${bmiBand(bmi).label.toLowerCase()} (Asian adult cut-offs). Healthy weight for your height: ${healthy[0]}–${healthy[1]} kg.`
+            : "Used for your BMI, calories burned and protein target."
+        }
+      >
         <List>
-          <Field label="Name" value={form.name} onChange={set("name")} />
-          <Field label="Age" inputMode="numeric" placeholder="–" value={form.age} onChange={set("age")} suffix="yrs" />
-          <div className="flex min-h-[48px] items-center gap-3 px-4">
-            <span className="w-28 shrink-0 text-[17px]">Gender</span>
-            <Segmented
-              className="flex-1"
-              value={form.gender ?? ""}
-              onChange={(v) => setForm({ ...form, gender: (v || null) as Profile["gender"] })}
-              options={[
-                { value: "male", label: "Male" },
-                { value: "female", label: "Female" },
-                { value: "other", label: "Other" },
-              ]}
+          <Row
+            icon={<IconBadge emoji={profile.goal ? GOAL_META[profile.goal].emoji : "🎯"} color="#ff9f0a33" />}
+            label={profile.goal ? GOAL_META[profile.goal].label : "Set your goal"}
+            detail={
+              profile.weightKg && profile.heightCm
+                ? [
+                    profile.age && `${profile.age} yrs`,
+                    `${profile.heightCm} cm`,
+                    `${profile.weightKg} kg`,
+                    profile.activityLevel && `${ACTIVITY_META[profile.activityLevel].label.toLowerCase()} activity`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "Add your height, weight and age"
+            }
+            chevron
+            onClick={() => router.push("/setup")}
+          />
+          {targets && (
+            <Row
+              icon={<IconBadge emoji="🥗" color="#30d15833" />}
+              label="Daily targets"
+              detail={`${targets.calories.toLocaleString("en-IN")} kcal · protein ${targets.proteinG} g · carbs ${targets.carbsG} g · fat ${targets.fatG} g`}
+              chevron
+              onClick={() => router.push("/nutrition")}
             />
-          </div>
-          <Field label="Height" inputMode="decimal" placeholder="–" value={form.heightCm} onChange={set("heightCm")} suffix="cm" />
-          <Field label="Weight" inputMode="decimal" placeholder="–" value={form.weightKg} onChange={set("weightKg")} suffix="kg" />
+          )}
         </List>
       </Section>
 
-      <Section title="Daily goals">
+      <Section title="Name">
+        <List>
+          <Field label="Name" value={form.name} onChange={set("name")} />
+        </List>
+      </Section>
+
+      <Section title="Daily goals" footer="Calories are set from your goal. Change them here if you want a different number; protein stays the same and carbs and fat adjust.">
         <List>
           <Field label="Calories" inputMode="numeric" value={form.calorieGoal} onChange={set("calorieGoal")} suffix="kcal" />
           <Field label="Steps" inputMode="numeric" value={form.stepGoal} onChange={set("stepGoal")} />

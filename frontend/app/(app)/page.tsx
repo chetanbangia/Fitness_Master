@@ -11,9 +11,11 @@ import { KINDS, LogSheet, type LogKind } from "@/components/LogSheets";
 import { KindIcon } from "@/components/icons";
 import { Card, CompactTitle, cx, List, Row, Section, useToast } from "@/components/ui";
 import { QUICK_LOG_EVENT, type QuickLog } from "@/lib/quicklog";
+import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokingHarm, type Harm } from "@/lib/harms";
+import { MACRO_COLORS, MacroBar } from "@/components/Targets";
 
 export default function TodayPage() {
-  const { user, profile, refresh } = useAuth();
+  const { user, profile, targets, refresh } = useAuth();
   const toast = useToast();
   const [date, setDate] = useState(today());
   const [day, setDay] = useState<DayLog | null>(null);
@@ -153,6 +155,22 @@ export default function TodayPage() {
         )}
       </Section>
 
+      {/* Protein and calories against today's targets */}
+      {ds && targets && (
+        <Section>
+          <Link href="/nutrition" className="surface pressable block rounded-[22px] p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink2">Nutrition</span>
+              <span className="text-[14px] font-medium text-accent">Details ›</span>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <MacroBar label="Protein" eaten={ds.protein} target={targets.proteinG} color={MACRO_COLORS.protein} />
+              <MacroBar label="Calories" eaten={ds.calories} target={targets.calories} unit="kcal" color={MACRO_COLORS.calories} />
+            </div>
+          </Link>
+        </Section>
+      )}
+
       {/* Quick add */}
       <Section title="Log">
         <div className="grid grid-cols-4 gap-2">
@@ -193,7 +211,7 @@ export default function TodayPage() {
       )}
 
       {/* Entries */}
-      {!day ? null : <Entries day={day} onDelete={remove} onEditCheckin={() => setSheet("checkin")} />}
+      {!day ? null : <Entries day={day} sleepGoal={profile?.sleepGoalHours ?? 7.5} goal={profile?.goal ?? null} onDelete={remove} onEditCheckin={() => setSheet("checkin")} />}
 
       </div>
 
@@ -280,10 +298,14 @@ const MOODS = ["😫", "😕", "😐", "🙂", "😄"];
 
 function Entries({
   day,
+  sleepGoal,
+  goal,
   onDelete,
   onEditCheckin,
 }: {
   day: DayLog;
+  sleepGoal: number;
+  goal: string | null;
   onDelete: (type: string, id: string, label: string) => void;
   onEditCheckin: () => void;
 }) {
@@ -302,6 +324,17 @@ function Entries({
   }
 
   const meals = ["breakfast", "lunch", "snack", "dinner"];
+  const sleep = day.checkin?.sleepHours ?? day.health.sleep_hours ?? null;
+  const short = sleep != null ? sleepHarm(sleep, sleepGoal) : null;
+  const cigs = day.smoking.filter((x) => x.type === "cigarette" || x.type === "bidi").reduce((n, x) => n + x.count, 0);
+  const otherSmoke = day.smoking.filter((x) => x.type !== "cigarette" && x.type !== "bidi");
+  const std = day.alcohol.reduce((n, a) => n + a.standardDrinks, 0);
+  const harms = [
+    cigs > 0 && { emoji: "🚬", title: `${cigs} ${cigs === 1 ? "cigarette" : "cigarettes"}`, headline: `−${minutesText(cigs * MIN_LIFE_PER_CIGARETTE)} of life`, harm: smokingHarm("cigarette", cigs) },
+    ...otherSmoke.map((x) => ({ emoji: "💨", title: `${x.count} ${x.type}`, headline: smokingHarm(x.type, x.count).headline, harm: smokingHarm(x.type, x.count) })),
+    std > 0 && { emoji: "🥃", title: `${std.toFixed(1)} standard drinks`, headline: alcoholHarm(std).headline, harm: alcoholHarm(std, goal) },
+    short && { emoji: "😴", title: `Slept ${sleep} h of ${sleepGoal} h`, headline: short.headline, harm: short },
+  ].filter((x): x is { emoji: string; title: string; headline: string; harm: Harm } => !!x);
   const foodSorted = [...day.food].sort((a, b) => meals.indexOf(a.meal) - meals.indexOf(b.meal));
   const kcal = Math.round(day.food.reduce((s, f) => s + f.calories, 0));
 
@@ -312,7 +345,12 @@ function Entries({
           <List>
             <Row
               icon={<KindIcon kind="checkin" size={36} />}
-              label={`${day.checkin.sleepHours ?? "–"} h sleep`}
+              label={
+                <span>
+                  {day.checkin.sleepHours ?? "–"} h sleep
+                  {short && <span className="ml-2 rounded-full bg-warn/15 px-2 py-0.5 text-[12px] font-semibold text-warn-ink">{short.debt} h short</span>}
+                </span>
+              }
               detail={[
                 day.checkin.mood ? `Mood ${MOODS[day.checkin.mood - 1]}` : null,
                 day.checkin.stress ? `Stress ${day.checkin.stress}/5` : null,
@@ -377,6 +415,24 @@ function Entries({
         </Section>
       )}
 
+      {harms.length > 0 && (
+        <Section title="Harm today" footer="Rounded averages from published research, to help you cut down. Not a diagnosis.">
+          <div className="rounded-[22px] border border-crit/25 bg-crit/[0.07] p-4">
+            {harms.map((h, i) => (
+              <div key={h.title} className={cx(i > 0 && "mt-3.5 border-t border-crit/15 pt-3.5")}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[16px] font-semibold">
+                    <span aria-hidden>{h.emoji}</span> {h.title}
+                  </span>
+                  <span className="num shrink-0 text-[15px] font-bold text-crit-ink">{h.headline}</span>
+                </div>
+                <p className="mt-1 text-[14px] leading-snug text-ink2">{h.harm.points.slice(0, 2).join(" ")}</p>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
       {(day.alcohol.length > 0 || day.smoking.length > 0) && (
         <Section title="Habits">
           <List>
@@ -395,6 +451,7 @@ function Entries({
                 key={s.id}
                 icon={<KindIcon kind="smoking" size={36} />}
                 label={`${s.count} ${s.type}${s.count > 1 ? "s" : ""}`}
+                value={s.type === "cigarette" || s.type === "bidi" ? `−${minutesText(s.count * MIN_LIFE_PER_CIGARETTE)}` : undefined}
                 onClick={() => onDelete("smoking", s.id, `${s.count} ${s.type}`)}
               />
             ))}

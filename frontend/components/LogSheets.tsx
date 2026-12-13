@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, type Checkin, type Exercise, type FoodItem } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { alcoholHarm, sleepHarm, smokingHarm, type Harm } from "@/lib/harms";
 import { Button, Chips, cx, ErrorText, Field, List, Row, Segmented, Sheet, Stepper, TextInput, useToast } from "./ui";
 
 export type LogKind = "food" | "drink" | "alcohol" | "smoking" | "exercise" | "other" | "checkin";
@@ -24,12 +26,15 @@ export function LogSheet({
   kind,
   date,
   checkin,
+  meal,
   onClose,
   onSaved,
 }: {
   kind: LogKind | null;
   date: string;
   checkin?: Checkin | null;
+  /** Food only: which meal to add to (defaults to the one for the time of day). */
+  meal?: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -58,7 +63,7 @@ export function LogSheet({
   const props = { save, busy, error };
   return (
     <Sheet open={!!kind} onClose={onClose} title={meta?.label ?? ""}>
-      {kind === "food" && <FoodForm {...props} />}
+      {kind === "food" && <FoodForm {...props} initialMeal={meal} />}
       {kind === "drink" && <DrinkForm {...props} />}
       {kind === "alcohol" && <AlcoholForm {...props} />}
       {kind === "smoking" && <SmokingForm {...props} />}
@@ -109,14 +114,14 @@ const SYNONYMS: Record<string, string[]> = {
   chapati: ["roti"],
 };
 
-function FoodForm({ save, busy, error }: FormProps) {
+function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?: string }) {
   const [foods, setFoods] = useState<FoodItem[]>(foodCache ?? []);
-  const [meal, setMeal] = useState(defaultMeal());
+  const [meal, setMeal] = useState(initialMeal ?? defaultMeal());
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<FoodItem | null>(null);
   const [qty, setQty] = useState(1);
   const [custom, setCustom] = useState(false);
-  const [c, setC] = useState({ name: "", calories: "", protein: "" });
+  const [c, setC] = useState({ name: "", calories: "", protein: "", carbs: "", fat: "" });
 
   useEffect(() => {
     if (foodCache) return;
@@ -159,6 +164,8 @@ function FoodForm({ save, busy, error }: FormProps) {
             <Field label="Name" placeholder="e.g. Home thali" value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} />
             <Field label="Calories" suffix="kcal" inputMode="numeric" placeholder="0" value={c.calories} onChange={(e) => setC({ ...c, calories: e.target.value })} />
             <Field label="Protein" suffix="g" inputMode="decimal" placeholder="optional" value={c.protein} onChange={(e) => setC({ ...c, protein: e.target.value })} />
+            <Field label="Carbs" suffix="g" inputMode="decimal" placeholder="optional" value={c.carbs} onChange={(e) => setC({ ...c, carbs: e.target.value })} />
+            <Field label="Fat" suffix="g" inputMode="decimal" placeholder="optional" value={c.fat} onChange={(e) => setC({ ...c, fat: e.target.value })} />
           </List>
           <button className="mt-3 px-1 text-[15px] text-accent" onClick={() => setCustom(false)}>
             ← Pick from food list
@@ -167,7 +174,7 @@ function FoodForm({ save, busy, error }: FormProps) {
           <SaveButton
             busy={busy}
             disabled={!c.name || !c.calories}
-            onClick={() => save("/logs/food", { meal, name: c.name, quantity: 1, calories: Number(c.calories), protein: num(c.protein) })}
+            onClick={() => save("/logs/food", { meal, name: c.name, quantity: 1, calories: Number(c.calories), protein: num(c.protein), carbs: num(c.carbs), fat: num(c.fat) })}
           />
         </>
       ) : picked ? (
@@ -176,10 +183,11 @@ function FoodForm({ save, busy, error }: FormProps) {
           <div className="rounded-2xl bg-card p-5">
             <Stepper value={qty} onChange={setQty} step={0.5} min={0.5} max={20} format={(v) => `${v}×`} />
             <p className="mt-2 text-center text-[15px] text-ink2">{picked.unit}</p>
-            <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+            <div className="mt-4 grid grid-cols-4 gap-2 text-center">
               <Stat label="kcal" value={Math.round(picked.calories * qty)} />
               <Stat label="protein" value={`${Math.round(picked.protein * qty)} g`} />
               <Stat label="carbs" value={`${Math.round(picked.carbs * qty)} g`} />
+              <Stat label="fat" value={`${Math.round(picked.fat * qty)} g`} />
             </div>
           </div>
           <button className="mt-3 px-1 text-[15px] text-accent" onClick={() => setPicked(null)}>
@@ -199,7 +207,7 @@ function FoodForm({ save, busy, error }: FormProps) {
                 <Row
                   key={f.id}
                   label={f.name}
-                  detail={`${f.unit} · ${f.calories} kcal`}
+                  detail={`${f.unit} · ${f.calories} kcal · ${f.protein} g protein`}
                   chevron
                   onClick={() => {
                     setPicked(f);
@@ -275,6 +283,7 @@ const ALCOHOL: Record<string, { label: string; abv: number; sizes: number[]; uni
 };
 
 function AlcoholForm({ save, busy, error }: FormProps) {
+  const { profile } = useAuth();
   const [type, setType] = useState("whisky");
   const [pegs, setPegs] = useState(1);
   const [pegMl, setPegMl] = useState(30);
@@ -313,6 +322,7 @@ function AlcoholForm({ save, busy, error }: FormProps) {
       <p className="mt-3 px-1 text-[15px] text-ink2">
         = <span className="font-semibold text-ink">{sd.toFixed(1)} standard drinks</span> ({Math.round(sd * 10)} g pure alcohol)
       </p>
+      <HarmCard harm={alcoholHarm(sd, profile?.goal)} />
       <ErrorText>{error}</ErrorText>
       <SaveButton busy={busy} disabled={!Number(abv)} onClick={() => save("/logs/alcohol", { drinkType: type, pegs, pegMl, abv: Number(abv) })} />
     </div>
@@ -341,6 +351,7 @@ function SmokingForm({ save, busy, error }: FormProps) {
         <Stepper value={count} onChange={setCount} min={1} max={60} />
         <p className="mt-2 text-center text-[15px] text-ink2">{type === "cigarette" ? "cigarettes" : "count"}</p>
       </div>
+      <HarmCard harm={smokingHarm(type, count)} />
       <ErrorText>{error}</ErrorText>
       <SaveButton busy={busy} onClick={() => save("/logs/smoking", { type, count })} />
     </div>
@@ -467,6 +478,8 @@ const MOODS = ["😫", "😕", "😐", "🙂", "😄"];
 const STRESS = ["😌", "🙂", "😐", "😟", "🤯"];
 
 function CheckinForm({ save, busy, error, initial }: FormProps & { initial: Checkin | null }) {
+  const { profile } = useAuth();
+  const sleepGoal = profile?.sleepGoalHours ?? 7.5;
   const [sleep, setSleep] = useState(initial?.sleepHours ?? 7);
   const [mood, setMood] = useState<number | null>(initial?.mood ?? null);
   const [stress, setStress] = useState<number | null>(initial?.stress ?? null);
@@ -477,7 +490,12 @@ function CheckinForm({ save, busy, error, initial }: FormProps & { initial: Chec
       <Label>Sleep last night</Label>
       <div className="rounded-2xl bg-card p-5">
         <Stepper value={sleep} onChange={setSleep} step={0.5} min={0} max={16} format={(v) => `${v} h`} />
+        <p className="mt-2 text-center text-[14px] text-ink2">Goal {sleepGoal} h</p>
       </div>
+      {(() => {
+        const h = sleepHarm(sleep, sleepGoal);
+        return h && <HarmCard harm={h} title="Sleep not complete" />;
+      })()}
       <Label>Mood</Label>
       <EmojiScale options={MOODS} value={mood} onChange={setMood} />
       <Label>Stress</Label>
@@ -507,6 +525,29 @@ function EmojiScale({ options, value, onChange }: { options: string[]; value: nu
           {e}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** What this does to the body, shown before saving a cigarette, a drink or a short night. */
+export function HarmCard({ harm, title = "What this does to you" }: { harm: Harm; title?: string }) {
+  if (!harm.headline) return null;
+  return (
+    <div className="animate-rise mt-4 rounded-[20px] border border-crit/25 bg-crit/[0.07] p-4" role="note">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-[0.06em] text-crit-ink">
+          <span aria-hidden>⚠️</span> {title}
+        </span>
+        <span className="num text-[15px] font-bold text-crit-ink">{harm.headline}</span>
+      </div>
+      <ul className="mt-2.5 space-y-1.5">
+        {harm.points.map((t) => (
+          <li key={t} className="flex gap-2 text-[14px] leading-snug">
+            <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-crit-ink/60" aria-hidden />
+            {t}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

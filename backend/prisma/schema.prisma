@@ -52,6 +52,10 @@ model Profile {
   sleepGoalHours Float   @default(7.5)
   moveGoalKcal   Int     @default(400) // Fitness app Move ring: active calories per day
   shareWithAdmin Boolean @default(true)
+  goal           String? // muscle | lose | fit
+  activityLevel  String? // sedentary | light | moderate | active
+  // When the member last confirmed their body details. They're asked again after every login.
+  detailsConfirmedAt DateTime?
 }
 
 model Invite {

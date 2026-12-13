@@ -5,6 +5,7 @@ import { OAuth2Client } from "google-auth-library";
 import { z } from "zod";
 import { ah, config, HttpError, newApiKey, prisma } from "../lib.js";
 import { publicUser, requireUser, signToken } from "../auth.js";
+import { ACTIVITY_LEVELS, GOALS, recommendedCalories, recommendedWaterMl, targetsFor } from "../targets.js";
 
 export const authRouter = Router();
 
@@ -193,7 +194,7 @@ meRouter.get(
       create: { userId: req.user!.id },
       update: {},
     });
-    res.json({ user: publicUser(req.user!), profile });
+    res.json({ user: publicUser(req.user!), profile, targets: targetsFor(profile) });
   }),
 );
 
@@ -209,19 +210,36 @@ const profileSchema = z.object({
   sleepGoalHours: z.number().min(4).max(12).optional(),
   moveGoalKcal: z.number().int().min(50).max(3000).optional(),
   shareWithAdmin: z.boolean().optional(),
+  goal: z.enum(GOALS).nullable().optional(),
+  activityLevel: z.enum(ACTIVITY_LEVELS).nullable().optional(),
+  /** The member confirmed their body details (the check-in after logging in). */
+  confirm: z.boolean().optional(),
 });
+
+const BODY_FIELDS = ["age", "gender", "heightCm", "weightKg", "goal", "activityLevel"] as const;
 
 meRouter.patch(
   "/profile",
   ah(async (req, res) => {
-    const { name, ...profile } = profileSchema.parse(req.body);
-    if (name) await prisma.user.update({ where: { id: req.user!.id }, data: { name } });
-    const updated = await prisma.profile.upsert({
-      where: { userId: req.user!.id },
-      create: { userId: req.user!.id, ...profile },
-      update: profile,
-    });
-    res.json({ profile: updated });
+    const { name, confirm, ...profile } = profileSchema.parse(req.body);
+    const userId = req.user!.id;
+    if (name) await prisma.user.update({ where: { id: userId }, data: { name } });
+    const data = { ...profile, ...(confirm ? { detailsConfirmedAt: new Date() } : {}) };
+    let updated = await prisma.profile.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+    // New body details or goal: move the calorie and water goals to the new recommendation
+    if (BODY_FIELDS.some((f) => profile[f] !== undefined)) {
+      const calories = profile.calorieGoal ?? recommendedCalories(updated);
+      if (calories) {
+        updated = await prisma.profile.update({
+          where: { userId },
+          data: {
+            calorieGoal: calories,
+            ...(profile.waterGoalMl === undefined && updated.weightKg ? { waterGoalMl: recommendedWaterMl(updated.weightKg) } : {}),
+          },
+        });
+      }
+    }
+    res.json({ profile: updated, targets: targetsFor(updated) });
   }),
 );
 
