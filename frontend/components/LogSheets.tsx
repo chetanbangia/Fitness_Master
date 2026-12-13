@@ -95,6 +95,20 @@ function defaultMeal() {
   return "dinner";
 }
 
+const COMBOS = "Combos & Thali";
+/** Hindi and English names people type for the same thing. */
+const SYNONYMS: Record<string, string[]> = {
+  rice: ["chawal"],
+  chawal: ["rice"],
+  chaval: ["chawal", "rice"],
+  chana: ["chole"],
+  chhole: ["chole"],
+  dahi: ["curd"],
+  curd: ["dahi"],
+  roti: ["chapati"],
+  chapati: ["roti"],
+};
+
 function FoodForm({ save, busy, error }: FormProps) {
   const [foods, setFoods] = useState<FoodItem[]>(foodCache ?? []);
   const [meal, setMeal] = useState(defaultMeal());
@@ -113,8 +127,16 @@ function FoodForm({ save, busy, error }: FormProps) {
   }, []);
 
   const results = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return (s ? foods.filter((f) => f.name.toLowerCase().includes(s)) : foods).slice(0, 40);
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    // No search yet: full and half plates first, since most lunches and dinners are one of those
+    if (!words.length) return [...foods.filter((f) => f.category === COMBOS), ...foods.filter((f) => f.category !== COMBOS)].slice(0, 40);
+    // Every word must match, in any order: "rajma half", "half plate kadhi" and "rajma rice" all work
+    return foods
+      .filter((f) => {
+        const text = `${f.name} ${f.category ?? ""}`.toLowerCase();
+        return words.every((w) => text.includes(w) || (SYNONYMS[w] ?? []).some((s) => text.includes(s)));
+      })
+      .slice(0, 40);
   }, [foods, q]);
 
   return (
@@ -169,7 +191,7 @@ function FoodForm({ save, busy, error }: FormProps) {
       ) : (
         <>
           <div className="mt-4">
-            <TextInput placeholder="🔍  Search food (roti, dal, biryani…)" value={q} onChange={(e) => setQ(e.target.value)} />
+            <TextInput placeholder="🔍  Search food (rajma chawal, roti, dal…)" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <div className="mt-3">
             <List>
