@@ -303,12 +303,18 @@ export function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: 
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={cx("relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors", checked ? "bg-good" : "bg-fill")}
+      className={cx(
+        "group relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors duration-300",
+        checked ? "bg-good" : "bg-ink2/25",
+      )}
     >
+      {/* The knob is pinned to the left edge and slides right with a little spring, like iOS.
+          While pressed it stretches toward the middle. */}
       <span
+        aria-hidden
         className={cx(
-          "absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow transition-transform",
-          checked ? "translate-x-[22px]" : "translate-x-[2px]",
+          "absolute top-[2px] left-[2px] h-[27px] w-[27px] rounded-full bg-white shadow-[0_3px_8px_rgba(0,0,0,0.15),0_1px_1px_rgba(0,0,0,0.16)] transition-all duration-300 ease-[cubic-bezier(0.32,1.3,0.6,1)] group-active:w-[33px]",
+          checked ? "translate-x-[20px] group-active:translate-x-[14px]" : "translate-x-0",
         )}
       />
     </button>
