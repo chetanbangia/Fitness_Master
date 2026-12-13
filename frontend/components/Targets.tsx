@@ -84,15 +84,56 @@ export function MacroBar({
           {label}
         </span>
         <span className={cx("num text-[14px]", dark ? "text-white/70" : "text-ink2")}>
-          <span className={cx("font-bold", dark ? "text-white" : "text-ink")}>{Math.round(eaten).toLocaleString("en-IN")}</span> / {target.toLocaleString("en-IN")} {unit}
+          <span className={cx("font-bold", dark ? "text-white" : "text-ink")}>{Math.round(eaten).toLocaleString("en-IN")}</span> / {target.toLocaleString("en-IN")}{unit ? ` ${unit}` : ""}
         </span>
       </div>
       <div className={cx("mt-1.5 h-2.5 overflow-hidden rounded-full", dark ? "bg-white/15" : "bg-fill")}>
         <div className="h-full rounded-full transition-[width] duration-700 ease-out" style={{ width: `${pct * 100}%`, background: color }} />
       </div>
       <div className={cx("mt-1 text-[12px] font-medium", over ? (dark ? "text-[#ffd60a]" : "text-warn-ink") : dark ? "text-white/60" : "text-ink2")}>
-        {over ? `${Math.abs(left).toLocaleString("en-IN")} ${unit} over` : left === 0 ? "Goal reached ✓" : `${left.toLocaleString("en-IN")} ${unit} left`}
+        {over ? `${Math.abs(left).toLocaleString("en-IN")}${unit ? ` ${unit}` : ""} over` : left === 0 ? "Goal reached ✓" : `${left.toLocaleString("en-IN")}${unit ? ` ${unit}` : ""} left`}
       </div>
     </div>
   );
 }
+
+export const WATER_COLOR = "#0a84ff";
+export const STEPS_COLOR = "#30d158";
+
+/** Today's water and steps against the member's goals, with the 7-day averages underneath. */
+export function WaterSteps({
+  water,
+  waterGoal,
+  steps,
+  stepGoal,
+  avgWater,
+  avgSteps,
+}: {
+  water: number;
+  waterGoal: number;
+  steps: number | null;
+  stepGoal: number;
+  avgWater: number | null;
+  avgSteps: number | null;
+}) {
+  return (
+    <div className="mt-3.5 grid grid-cols-2 gap-4 border-t border-sep/50 pt-3">
+      <div>
+        <MacroBar label="Water" eaten={water} target={waterGoal} unit="ml" color={WATER_COLOR} />
+        <div className="mt-0.5 text-[12px] text-ink2">7-day avg {avgWater != null ? `${(avgWater / 1000).toFixed(1)} L` : "–"}</div>
+      </div>
+      <div>
+        {steps == null ? (
+          <>
+            <div className="text-[15px] font-semibold">Steps</div>
+            <div className="mt-1.5 text-[13px] text-ink2">No iPhone data for today</div>
+          </>
+        ) : (
+          <MacroBar label="Steps" eaten={steps} target={stepGoal} unit="" color={STEPS_COLOR} />
+        )}
+        <div className="mt-0.5 text-[12px] text-ink2">7-day avg {avgSteps != null ? avgSteps.toLocaleString("en-IN") : "–"}</div>
+      </div>
+    </div>
+  );
+}
+

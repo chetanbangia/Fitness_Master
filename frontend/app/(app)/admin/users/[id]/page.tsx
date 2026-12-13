@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api, type DayLog, type Profile, type Summary, type Targets, type User } from "@/lib/api";
-import { ACTIVITY_META, GOAL_META, MACRO_COLORS, MacroBar, TargetsGrid } from "@/components/Targets";
+import { ACTIVITY_META, GOAL_META, MACRO_COLORS, MacroBar, TargetsGrid, WaterSteps } from "@/components/Targets";
 import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokingHarm } from "@/lib/harms";
 import { useAuth } from "@/lib/auth";
 import { shortDay, timeAgo, today } from "@/lib/date";
@@ -247,8 +247,10 @@ function EditSheet({ open, onClose, user, onSaved }: { open: boolean; onClose: (
 /** What the member ate today against their targets, and today's harmful habits. */
 function TodayFocus({ id, name, profile, targets }: { id: string; name: string; profile: Profile | null; targets: Targets | null }) {
   const [day, setDay] = useState<DayLog | null>(null);
+  const [week, setWeek] = useState<Summary | null>(null);
   useEffect(() => {
     api<DayLog>(`/admin/users/${id}/day?date=${today()}`).then(setDay).catch(() => setDay(null));
+    api<Summary>(`/admin/users/${id}/summary?days=7&end=${today()}`).then(setWeek).catch(() => setWeek(null));
   }, [id]);
   if (!day) return null;
   const sum = (k: "calories" | "protein" | "carbs" | "fat") => day.food.reduce((s, f) => s + f[k], 0);
@@ -264,6 +266,19 @@ function TodayFocus({ id, name, profile, targets }: { id: string; name: string; 
   ].filter((x): x is string[] => !!x);
   return (
     <>
+      <Section title="Water & steps today" footer="Water counts every drink except soft drinks. Steps come from the iPhone Health import.">
+        <Card className="px-4 pb-4 [&>div]:mt-0 [&>div]:border-t-0">
+          <WaterSteps
+            water={day.drink.filter((d) => d.type !== "soft_drink").reduce((n, d) => n + d.quantityMl, 0)}
+            waterGoal={profile?.waterGoalMl ?? 2500}
+            steps={day.health.steps ?? null}
+            stepGoal={profile?.stepGoal ?? 8000}
+            avgWater={week?.summary.averages.waterMl ?? null}
+            avgSteps={week?.summary.averages.steps ?? null}
+          />
+        </Card>
+      </Section>
+
       <Section title={`${name}'s nutrition today`}>
         <Card className="p-4">
           {targets ? (
