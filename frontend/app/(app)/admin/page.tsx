@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, type Exercise, type FoodItem, type Goal, type Targets, type User } from "@/lib/api";
-import { GOAL_META, MACRO_COLORS, MacroBar } from "@/components/Targets";
+import { GOAL_META, MACRO_COLORS, MacroBar, WaterSteps } from "@/components/Targets";
 import { KCAL_PER_STD_DRINK, MIN_LIFE_PER_CIGARETTE, minutesText } from "@/lib/harms";
 import { useAuth } from "@/lib/auth";
 import { shiftDay, shortDay, timeAgo, today } from "@/lib/date";
@@ -147,7 +147,11 @@ interface Week {
   previousScore: number | null;
   daysLogged: number;
   todayScore: number | null;
-  today: { calories: number; protein: number; carbs: number; fat: number } | null;
+  today: { calories: number; protein: number; carbs: number; fat: number; waterMl: number; steps: number | null } | null;
+  waterGoalMl: number;
+  stepGoal: number;
+  avgWaterMl: number | null;
+  avgSteps: number | null;
   cigarettes: number;
   standardDrinks: number;
   shortSleepNights: number;
@@ -213,6 +217,7 @@ function MemberCard({ u, onOpen }: { u: AdminUser; onOpen: () => void }) {
       ) : (
         <p className="mt-3 text-[14px] text-ink2">Targets appear once they enter their height, weight, age and goal.</p>
       )}
+      <WaterSteps water={w.today?.waterMl ?? 0} waterGoal={w.waterGoalMl} steps={w.today?.steps ?? null} stepGoal={w.stepGoal} avgWater={w.avgWaterMl} avgSteps={w.avgSteps} />
       <div className="mt-3.5 space-y-1.5 border-t border-sep/50 pt-3">
         {habits.map(([emoji, label, harm, bad]) => (
           <div key={emoji} className="flex items-center justify-between gap-2 text-[14px]">
