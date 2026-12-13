@@ -27,6 +27,9 @@ export function publicUser(u: User) {
     createdAt: u.createdAt,
     lastLoginAt: u.lastLoginAt,
     lastSyncAt: u.lastSyncAt,
+    avatarUrl: u.avatarUrl,
+    hasPassword: !!u.passwordHash,
+    hasGoogle: !!u.googleId,
   };
 }
 

@@ -1,63 +1,80 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { rateLimit } from "express-rate-limit";
+import { OAuth2Client } from "google-auth-library";
 import { z } from "zod";
-import { ah, HttpError, newApiKey, prisma } from "../lib.js";
+import { ah, config, HttpError, newApiKey, prisma } from "../lib.js";
 import { publicUser, requireUser, signToken } from "../auth.js";
 
 export const authRouter = Router();
 
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 
+export const passwordSchema = z.string().min(8, "must be at least 8 characters").max(200);
+
+interface NewAccount {
+  name: string;
+  email: string;
+  passwordHash: string | null;
+  googleId?: string;
+  avatarUrl?: string | null;
+  inviteCode?: string;
+}
+
+/**
+ * Creates an account. The very first account ever becomes the admin and needs no invite;
+ * everyone after that needs an unused invite code (or the admin adds them directly).
+ */
+async function createAccount(data: NewAccount, missingInviteMessage: string) {
+  return prisma.$transaction(async (tx) => {
+    const isFirst = (await tx.user.count()) === 0;
+    let inviteCode: string | null = null;
+    if (!isFirst) {
+      if (!data.inviteCode) throw new HttpError(403, missingInviteMessage);
+      const invite = await tx.invite.findUnique({ where: { code: data.inviteCode } });
+      if (!invite || invite.usedById) throw new HttpError(400, "Invite code is invalid or already used");
+      if (invite.expiresAt && invite.expiresAt < new Date()) throw new HttpError(400, "Invite code has expired");
+      inviteCode = invite.code;
+    }
+    const created = await tx.user.create({
+      data: {
+        name: data.name,
+        email: data.email,
+        passwordHash: data.passwordHash,
+        googleId: data.googleId,
+        avatarUrl: data.avatarUrl ?? null,
+        role: isFirst ? "ADMIN" : "USER",
+        apiKey: newApiKey(),
+        lastLoginAt: new Date(),
+        profile: { create: {} },
+      },
+    });
+    if (inviteCode) {
+      await tx.invite.update({ where: { code: inviteCode }, data: { usedById: created.id, usedAt: new Date() } });
+    }
+    return created;
+  });
+}
+
 const registerSchema = z.object({
   name: z.string().trim().min(1).max(80),
   email: z.string().trim().toLowerCase().email(),
-  password: z.string().min(8, "must be at least 8 characters").max(200),
+  password: passwordSchema,
   inviteCode: z.string().trim().toUpperCase().optional(),
 });
 
-/**
- * Invite-only registration. The very first account ever created becomes the admin
- * and does not need an invite (so register yourself right after deploying).
- */
 authRouter.post(
   "/register",
   limiter,
   ah(async (req, res) => {
     const body = registerSchema.parse(req.body);
-    const userCount = await prisma.user.count();
-    const isFirst = userCount === 0;
-
     if (await prisma.user.findUnique({ where: { email: body.email } })) {
       throw new HttpError(409, "An account with this email already exists");
     }
-
-    const user = await prisma.$transaction(async (tx) => {
-      let inviteCode: string | null = null;
-      if (!isFirst) {
-        if (!body.inviteCode) throw new HttpError(400, "An invite code is required");
-        const invite = await tx.invite.findUnique({ where: { code: body.inviteCode } });
-        if (!invite || invite.usedById) throw new HttpError(400, "Invite code is invalid or already used");
-        if (invite.expiresAt && invite.expiresAt < new Date()) throw new HttpError(400, "Invite code has expired");
-        inviteCode = invite.code;
-      }
-      const created = await tx.user.create({
-        data: {
-          name: body.name,
-          email: body.email,
-          passwordHash: await bcrypt.hash(body.password, 10),
-          role: isFirst ? "ADMIN" : "USER",
-          apiKey: newApiKey(),
-          lastLoginAt: new Date(),
-          profile: { create: {} },
-        },
-      });
-      if (inviteCode) {
-        await tx.invite.update({ where: { code: inviteCode }, data: { usedById: created.id, usedAt: new Date() } });
-      }
-      return created;
-    });
-
+    const user = await createAccount(
+      { name: body.name, email: body.email, passwordHash: await bcrypt.hash(body.password, 10), inviteCode: body.inviteCode },
+      "An invite code is required",
+    );
     res.status(201).json({ token: signToken(user), user: publicUser(user) });
   }),
 );
@@ -73,7 +90,10 @@ authRouter.post(
   ah(async (req, res) => {
     const body = loginSchema.parse(req.body);
     const user = await prisma.user.findUnique({ where: { email: body.email } });
-    if (!user || !(await bcrypt.compare(body.password, user.passwordHash))) {
+    if (user && !user.passwordHash) {
+      throw new HttpError(401, "This account signs in with Google. Tap “Continue with Google”.");
+    }
+    if (!user || !(await bcrypt.compare(body.password, user.passwordHash!))) {
       throw new HttpError(401, "Wrong email or password");
     }
     if (!user.active) throw new HttpError(403, "This account has been disabled");
@@ -82,11 +102,73 @@ authRouter.post(
   }),
 );
 
-/** Tells the register page whether an invite code is needed. */
+// ---------- Google sign-in ----------
+// The web app sends the user to Google's OpenID Connect page and gets back a signed ID token.
+// We verify the token's signature, audience (our client ID) and nonce here.
+
+const googleClient = new OAuth2Client();
+
+const googleSchema = z.object({
+  idToken: z.string().min(20),
+  nonce: z.string().min(8),
+  inviteCode: z.string().trim().toUpperCase().optional(),
+});
+
+authRouter.post(
+  "/google",
+  limiter,
+  ah(async (req, res) => {
+    if (!config.googleClientId) throw new HttpError(400, "Google sign-in isn't set up on this server");
+    const body = googleSchema.parse(req.body);
+
+    let payload;
+    try {
+      const ticket = await googleClient.verifyIdToken({ idToken: body.idToken, audience: config.googleClientId });
+      payload = ticket.getPayload();
+    } catch {
+      throw new HttpError(401, "Google sign-in failed, please try again");
+    }
+    if (!payload || payload.nonce !== body.nonce) throw new HttpError(401, "Google sign-in failed, please try again");
+    if (!payload.email || !payload.email_verified) throw new HttpError(401, "Your Google email address isn't verified");
+
+    const email = payload.email.toLowerCase();
+    const existing =
+      (await prisma.user.findUnique({ where: { googleId: payload.sub } })) ??
+      (await prisma.user.findUnique({ where: { email } }));
+
+    if (existing) {
+      if (!existing.active) throw new HttpError(403, "This account has been disabled");
+      if (existing.googleId && existing.googleId !== payload.sub) {
+        throw new HttpError(409, "This email is linked to a different Google account");
+      }
+      // Accounts the admin added by email get linked to Google on their first sign-in
+      const user = await prisma.user.update({
+        where: { id: existing.id },
+        data: { googleId: payload.sub, avatarUrl: payload.picture ?? existing.avatarUrl, lastLoginAt: new Date() },
+      });
+      return res.json({ token: signToken(user), user: publicUser(user), created: false });
+    }
+
+    const user = await createAccount(
+      {
+        name: payload.name?.trim() || email.split("@")[0],
+        email,
+        passwordHash: null,
+        googleId: payload.sub,
+        avatarUrl: payload.picture,
+        inviteCode: body.inviteCode,
+      },
+      `${email} hasn't been added yet. Ask the admin to add this Gmail, or join with an invite code.`,
+    );
+    res.status(201).json({ token: signToken(user), user: publicUser(user), created: true });
+  }),
+);
+
+/** Tells the login/register pages whether this is first-time setup and whether Google sign-in is on. */
 authRouter.get(
   "/status",
   ah(async (_req, res) => {
-    res.json({ needsSetup: (await prisma.user.count()) === 0 });
+    res.json({ needsSetup: (await prisma.user.count()) === 0, googleClientId: config.googleClientId || null });
   }),
 );
 
@@ -137,10 +219,10 @@ meRouter.patch(
 meRouter.post(
   "/password",
   ah(async (req, res) => {
-    const body = z
-      .object({ currentPassword: z.string(), newPassword: z.string().min(8, "must be at least 8 characters") })
-      .parse(req.body);
-    if (!(await bcrypt.compare(body.currentPassword, req.user!.passwordHash))) {
+    const body = z.object({ currentPassword: z.string().optional(), newPassword: passwordSchema }).parse(req.body);
+    // Google-only accounts have no password yet: they can set one without the "current" one
+    const hash = req.user!.passwordHash;
+    if (hash && !(body.currentPassword && (await bcrypt.compare(body.currentPassword, hash)))) {
       throw new HttpError(400, "Current password is wrong");
     }
     await prisma.user.update({

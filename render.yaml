@@ -21,6 +21,10 @@ services:
         generateValue: true
       - key: CORS_ORIGINS
         sync: false # set to your Vercel URL, e.g. https://vitals.vercel.app
+      - key: GOOGLE_CLIENT_ID
+        sync: false # optional: Google OAuth "Web application" client ID; enables "Continue with Google"
+      - key: BOOTSTRAP_ACCOUNTS
+        sync: false # optional: starting accounts, "Name | email | password | admin" per line or separated by ";"
 
 databases:
   - name: vitals-db

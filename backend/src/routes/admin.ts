@@ -7,6 +7,7 @@ import { publicUser, requireAdmin, requireUser } from "../auth.js";
 import { analyze } from "../analysis.js";
 import { getDay } from "./logs.js";
 import { parseRange } from "./analysis.js";
+import { passwordSchema } from "./auth.js";
 
 export const adminRouter = Router();
 adminRouter.use(requireUser, requireAdmin);
@@ -62,13 +63,60 @@ adminRouter.get(
   ah(async (_req, res) => {
     const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" }, include: { profile: true } });
     const last = await lastLogDates(users.map((u) => u.id));
+    const end = formatDay(new Date());
+    // A small group (you + friends), so a 7-day analysis per member is cheap enough
+    const weeks = await Promise.all(
+      users.map(async (u) => {
+        if (u.profile && !u.profile.shareWithAdmin) return null;
+        const a = await analyze(u.id, end, 7);
+        return {
+          score: a.summary.score,
+          previousScore: a.previous.score,
+          daysLogged: a.summary.daysLogged,
+          todayScore: a.days[a.days.length - 1]?.score ?? null,
+        };
+      }),
+    );
     res.json({
-      users: users.map((u) => ({
+      users: users.map((u, i) => ({
         ...publicUser(u),
         shareWithAdmin: u.profile?.shareWithAdmin ?? true,
         lastLogDate: last.get(u.id) ?? null,
+        week: weeks[i],
       })),
     });
+  }),
+);
+
+/**
+ * Add a person directly. With a password they can log in right away; without one they
+ * sign in with "Continue with Google" using this email (a Gmail address).
+ */
+const addUserSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  email: z.string().trim().toLowerCase().email(),
+  password: passwordSchema.optional(),
+  role: z.enum(["USER", "ADMIN"]).default("USER"),
+});
+
+adminRouter.post(
+  "/users",
+  ah(async (req, res) => {
+    const body = addUserSchema.parse(req.body);
+    if (await prisma.user.findUnique({ where: { email: body.email } })) {
+      throw new HttpError(409, "Someone with this email is already a member");
+    }
+    const user = await prisma.user.create({
+      data: {
+        name: body.name,
+        email: body.email,
+        passwordHash: body.password ? await bcrypt.hash(body.password, 10) : null,
+        role: body.role,
+        apiKey: newApiKey(),
+        profile: { create: {} },
+      },
+    });
+    res.status(201).json({ user: publicUser(user) });
   }),
 );
 

@@ -53,6 +53,9 @@ export interface User {
   createdAt: string;
   lastLoginAt: string | null;
   lastSyncAt: string | null;
+  avatarUrl: string | null;
+  hasPassword: boolean;
+  hasGoogle: boolean;
 }
 
 export interface Profile {
@@ -135,7 +138,16 @@ export interface Insight {
 
 export interface Summary {
   range: { from: string; to: string; days: number };
-  goals: { calorieGoal: number; stepGoal: number; waterGoalMl: number; sleepGoalHours: number };
+  goals: { calorieGoal: number; stepGoal: number; waterGoalMl: number; sleepGoalHours: number; proteinG: number | null };
+  body: {
+    weightKg: number | null;
+    bmi: number | null;
+    bmrKcal: number | null;
+    maintenanceKcal: number | null;
+    energyBalance: number | null;
+    projectedKgPerWeek: number | null;
+    weightChangeKg: number | null;
+  };
   days: DayStats[];
   summary: {
     score: number | null;
@@ -145,6 +157,7 @@ export interface Summary {
     perWeek: { standardDrinks: number; cigarettes: number; exerciseMin: number };
     averages: {
       calories: number | null;
+      protein: number | null;
       waterMl: number | null;
       steps: number | null;
       sleepHours: number | null;
@@ -152,6 +165,8 @@ export interface Summary {
       stress: number | null;
     };
     drinkingDays: number;
+    heavyDrinkingDays: number;
+    streak: number;
     smokingDays: number;
     activeDays: number;
   };

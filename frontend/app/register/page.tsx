@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AuthScreen, Link } from "@/components/AuthScreen";
+import { AuthScreen, GoogleButton, Link, OrDivider } from "@/components/AuthScreen";
 import { Button, ErrorText, TextInput } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
+import { startGoogleSignIn } from "@/lib/google";
 
 export default function RegisterPage() {
   const { register, user } = useAuth();
@@ -14,18 +15,31 @@ export default function RegisterPage() {
   const [form, setForm] = useState({ name: "", email: "", password: "", inviteCode: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [googleId, setGoogleId] = useState<string | null>(null);
 
   useEffect(() => {
     if (user) router.replace("/");
   }, [user, router]);
 
   useEffect(() => {
-    api<{ needsSetup: boolean }>("/auth/status")
-      .then((r) => setNeedsSetup(r.needsSetup))
+    api<{ needsSetup: boolean; googleClientId: string | null }>("/auth/status")
+      .then((r) => {
+        setNeedsSetup(r.needsSetup);
+        setGoogleId(r.googleClientId);
+      })
       .catch(() => {});
   }, []);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
+
+  const google = () => {
+    if (!googleId) return;
+    if (!needsSetup && !form.inviteCode.trim()) {
+      setError("Enter your invite code first. If the admin added your Gmail, just use Log in → Continue with Google.");
+      return;
+    }
+    startGoogleSignIn(googleId, needsSetup ? undefined : form.inviteCode.trim());
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,7 +58,7 @@ export default function RegisterPage() {
   return (
     <AuthScreen
       title={needsSetup ? "Set up Vitals" : "Join Vitals"}
-      subtitle={needsSetup ? "This first account becomes the admin" : "You need an invite code from the admin"}
+      subtitle={needsSetup ? "This first account becomes the admin" : "Enter the invite code from the admin"}
       footer={
         <>
           Already have an account?{" "}
@@ -65,6 +79,12 @@ export default function RegisterPage() {
             className="text-center font-mono tracking-[0.3em]"
             required
           />
+        )}
+        {googleId && (
+          <>
+            <GoogleButton onClick={google} label="Sign up with Google" />
+            <OrDivider />
+          </>
         )}
         <TextInput placeholder="Your name" autoComplete="name" value={form.name} onChange={set("name")} required />
         <TextInput type="email" placeholder="Email" autoComplete="email" inputMode="email" value={form.email} onChange={set("email")} required />

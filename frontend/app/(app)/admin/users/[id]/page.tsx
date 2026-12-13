@@ -132,6 +132,10 @@ function AdminUser() {
             <List>
               <Row label="Joined" value={shortDay(u.createdAt.slice(0, 10))} />
               {d.invitedBy && <Row label="Invited by" value={d.invitedBy} />}
+              <Row
+                label="Signs in with"
+                value={[u.hasGoogle && "Google", u.hasPassword && "Password"].filter(Boolean).join(" + ") || "Google (not yet)"}
+              />
               <Row label="Last login" value={timeAgo(u.lastLoginAt)} />
               <Row label="Last log" value={u.lastLogDate ? (u.lastLogDate === today() ? "Today" : shortDay(u.lastLogDate)) : "Never"} />
               <Row label="iPhone sync" value={timeAgo(u.lastSyncAt)} />

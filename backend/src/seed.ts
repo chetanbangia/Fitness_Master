@@ -1,7 +1,12 @@
 /**
  * Seeds the food and exercise lists. Safe to run many times (upserts by name).
  * Values are approximate per unit (sources: IFCT 2017 / USDA, rounded).
+ *
+ * Also creates the starting accounts listed in BOOTSTRAP_ACCOUNTS (see below), so
+ * passwords live in the server's environment, never in git.
  */
+import crypto from "node:crypto";
+import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
@@ -163,6 +168,42 @@ async function main() {
     await prisma.exercise.upsert({ where: { name }, create: { name, met, category }, update: {} });
   }
   console.log(`Seeded ${foods.length} foods and ${exercises.length} exercises`);
+  await bootstrapAccounts();
+}
+
+/**
+ * BOOTSTRAP_ACCOUNTS: one account per line (or separated by ";"), fields separated by "|":
+ *   Name | email | password | admin
+ * Leave the password empty for a Google-only account; the last field is optional (default: user).
+ * Accounts that already exist are left alone, so passwords changed in the app are never reset.
+ */
+async function bootstrapAccounts() {
+  const raw = process.env.BOOTSTRAP_ACCOUNTS?.trim();
+  if (!raw) return;
+  for (const line of raw.split(/[;\n]/).map((l) => l.trim()).filter(Boolean)) {
+    const [name, emailRaw, password = "", role = ""] = line.split("|").map((x) => x.trim());
+    const email = emailRaw?.toLowerCase();
+    if (!name || !email?.includes("@")) {
+      console.warn("BOOTSTRAP_ACCOUNTS: skipped a line without a name and email");
+      continue;
+    }
+    if (password && password.length < 8) {
+      console.warn(`BOOTSTRAP_ACCOUNTS: skipped ${email}, password must be at least 8 characters`);
+      continue;
+    }
+    if (await prisma.user.findUnique({ where: { email } })) continue;
+    await prisma.user.create({
+      data: {
+        name,
+        email,
+        passwordHash: password ? await bcrypt.hash(password, 10) : null,
+        role: role.toLowerCase() === "admin" ? "ADMIN" : "USER",
+        apiKey: "ht_" + crypto.randomBytes(24).toString("base64url"),
+        profile: { create: {} },
+      },
+    });
+    console.log(`Created account ${email}`);
+  }
 }
 
 main()

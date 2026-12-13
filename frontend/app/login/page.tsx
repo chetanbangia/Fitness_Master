@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AuthScreen, Link } from "@/components/AuthScreen";
+import { AuthScreen, GoogleButton, Link, OrDivider } from "@/components/AuthScreen";
 import { Button, ErrorText, TextInput } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
+import { startGoogleSignIn } from "@/lib/google";
 
 export default function LoginPage() {
   const { login, user } = useAuth();
@@ -14,6 +15,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [googleId, setGoogleId] = useState<string | null>(null);
 
   useEffect(() => {
     if (user) router.replace("/");
@@ -21,8 +23,11 @@ export default function LoginPage() {
 
   // First run: no accounts yet, so send the owner to create the admin account
   useEffect(() => {
-    api<{ needsSetup: boolean }>("/auth/status")
-      .then((r) => r.needsSetup && router.replace("/register"))
+    api<{ needsSetup: boolean; googleClientId: string | null }>("/auth/status")
+      .then((r) => {
+        if (r.needsSetup) router.replace("/register");
+        else setGoogleId(r.googleClientId);
+      })
       .catch(() => {});
   }, [router]);
 
@@ -53,6 +58,12 @@ export default function LoginPage() {
         </>
       }
     >
+      {googleId && (
+        <>
+          <GoogleButton onClick={() => startGoogleSignIn(googleId)} />
+          <OrDivider />
+        </>
+      )}
       <form onSubmit={submit} className="space-y-3">
         <TextInput type="email" autoComplete="email" inputMode="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <TextInput type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />

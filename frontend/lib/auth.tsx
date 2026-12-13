@@ -9,6 +9,8 @@ interface AuthState {
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (data: { name: string; email: string; password: string; inviteCode?: string }) => Promise<void>;
+  /** Google sign-in: send the ID token to the API and keep the returned session. */
+  loginWithGoogle: (data: { idToken: string; nonce: string; inviteCode?: string }) => Promise<{ created: boolean }>;
   logout: () => void;
   refresh: () => Promise<void>;
 }
@@ -52,6 +54,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await refresh();
   };
 
+  const loginWithGoogle: AuthState["loginWithGoogle"] = async (data) => {
+    const r = await api<{ token: string; created: boolean }>("/auth/google", { body: data });
+    tokenStore.set(r.token);
+    await refresh();
+    return { created: r.created };
+  };
+
   const logout = () => {
     tokenStore.clear();
     setUser(null);
@@ -60,7 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, login, register, logout, refresh }}>
+    <AuthContext.Provider value={{ user, profile, loading, login, register, loginWithGoogle, logout, refresh }}>
       {children}
     </AuthContext.Provider>
   );

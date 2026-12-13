@@ -108,9 +108,14 @@ export default function ProfilePage() {
         <List>
           <Row
             icon={
-              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#34c759] to-[#007aff] text-[22px] font-semibold text-white">
-                {user.name.slice(0, 1).toUpperCase()}
-              </span>
+              user.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={user.avatarUrl} alt="" referrerPolicy="no-referrer" className="h-14 w-14 rounded-full object-cover" />
+              ) : (
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#34c759] to-[#007aff] text-[22px] font-semibold text-white">
+                  {user.name.slice(0, 1).toUpperCase()}
+                </span>
+              )
             }
             label={<span className="text-[20px] font-semibold">{user.name}</span>}
             detail={`${user.email}${user.role === "ADMIN" ? " · Admin" : ""}`}
@@ -180,15 +185,29 @@ export default function ProfilePage() {
         </List>
       </Section>
 
+      <Section
+        title="Sign-in"
+        footer={
+          user.hasGoogle
+            ? "You can log in with Google or with your email and password."
+            : `Tip: ${user.email.endsWith("@gmail.com") ? "you" : "if this is a Google account, you"} can also tap “Continue with Google” on the login screen. It links automatically.`
+        }
+      >
+        <List>
+          <Row icon={<IconBadge emoji="🔵" color="#0a84ff33" />} label="Google" value={user.hasGoogle ? "Linked" : "Not linked yet"} />
+          <Row icon={<IconBadge emoji="🔒" color="#8e8e9333" />} label="Password" value={user.hasPassword ? "Set" : "Not set"} />
+          <Row label={<span className="text-accent">{user.hasPassword ? "Change password" : "Set a password"}</span>} onClick={() => setPwOpen(true)} />
+        </List>
+      </Section>
+
       <Section>
         <List>
-          <Row label={<span className="text-accent">Change password</span>} onClick={() => setPwOpen(true)} />
           <Row label="Log out" danger onClick={logout} />
         </List>
       </Section>
 
       <SyncGuide open={guide} onClose={() => setGuide(false)} />
-      <PasswordSheet open={pwOpen} onClose={() => setPwOpen(false)} />
+      <PasswordSheet open={pwOpen} hasPassword={user.hasPassword} onClose={() => setPwOpen(false)} onDone={refresh} />
     </div>
   );
 }
@@ -246,7 +265,7 @@ function SyncGuide({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
-function PasswordSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+function PasswordSheet({ open, hasPassword, onClose, onDone }: { open: boolean; hasPassword: boolean; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
@@ -256,8 +275,9 @@ function PasswordSheet({ open, onClose }: { open: boolean; onClose: () => void }
     setBusy(true);
     setError("");
     try {
-      await api("/me/password", { body: { currentPassword: cur, newPassword: next } });
-      toast("Password changed");
+      await api("/me/password", { body: { currentPassword: hasPassword ? cur : undefined, newPassword: next } });
+      toast(hasPassword ? "Password changed" : "Password set");
+      onDone();
       setCur("");
       setNext("");
       onClose();
@@ -268,13 +288,15 @@ function PasswordSheet({ open, onClose }: { open: boolean; onClose: () => void }
     }
   };
   return (
-    <Sheet open={open} onClose={onClose} title="Change Password">
+    <Sheet open={open} onClose={onClose} title={hasPassword ? "Change Password" : "Set a Password"}>
       <div className="space-y-3">
-        <TextInput type="password" placeholder="Current password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
+        {hasPassword && (
+          <TextInput type="password" placeholder="Current password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
+        )}
         <TextInput type="password" placeholder="New password (8+ characters)" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
         <ErrorText>{error}</ErrorText>
-        <Button className="w-full" loading={busy} disabled={!cur || next.length < 8} onClick={submit}>
-          Change Password
+        <Button className="w-full" loading={busy} disabled={(hasPassword && !cur) || next.length < 8} onClick={submit}>
+          {hasPassword ? "Change Password" : "Set Password"}
         </Button>
       </div>
     </Sheet>

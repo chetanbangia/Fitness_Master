@@ -96,6 +96,52 @@ export function InsightsView({ fetchSummary }: { fetchSummary: (days: number) =>
             </div>
           </Section>
 
+          <Section
+            title="Body & energy"
+            footer={
+              data.body.bmrKcal == null
+                ? "Add age, gender, height and weight in Profile to estimate calories burned."
+                : "Estimates: resting burn (Mifflin-St Jeor) × 1.2 + workouts / iPhone active energy. 7,700 kcal ≈ 1 kg."
+            }
+          >
+            <div className="grid grid-cols-2 gap-2.5">
+              <Tile
+                emoji="🔥"
+                label="Daily burn"
+                value={data.body.maintenanceKcal?.toLocaleString("en-IN") ?? "–"}
+                sub={data.body.bmrKcal ? `resting ${data.body.bmrKcal.toLocaleString("en-IN")} kcal` : "needs profile"}
+              />
+              <Tile
+                emoji="⚖️"
+                label="Energy balance"
+                value={data.body.energyBalance == null ? "–" : `${data.body.energyBalance > 0 ? "+" : ""}${data.body.energyBalance}`}
+                sub={
+                  data.body.projectedKgPerWeek == null
+                    ? "log food on 3+ days"
+                    : `kcal/day · ≈${data.body.projectedKgPerWeek > 0 ? "+" : ""}${data.body.projectedKgPerWeek} kg/week`
+                }
+              />
+              <Tile
+                emoji="🥚"
+                label="Avg protein"
+                value={data.summary.averages.protein != null ? `${data.summary.averages.protein} g` : "–"}
+                sub={data.goals.proteinG ? `target ≈${data.goals.proteinG} g` : "add weight in Profile"}
+              />
+              <Tile
+                emoji="🧍"
+                label="Weight"
+                value={data.body.weightKg != null ? `${data.body.weightKg} kg` : "–"}
+                sub={
+                  data.body.weightChangeKg != null
+                    ? `${data.body.weightChangeKg > 0 ? "+" : ""}${data.body.weightChangeKg} kg this period`
+                    : data.body.bmi != null
+                      ? `BMI ${data.body.bmi}`
+                      : "log it in check-in"
+                }
+              />
+            </div>
+          </Section>
+
           <Section title="Trends">
             <Card className="p-4">
               <div className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4">

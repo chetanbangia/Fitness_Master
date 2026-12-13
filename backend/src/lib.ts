@@ -12,6 +12,8 @@ export const config = {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),
+  /** OAuth "Web application" client ID from Google Cloud. Empty = Google sign-in turned off. */
+  googleClientId: (process.env.GOOGLE_CLIENT_ID ?? "").trim(),
 };
 
 if (!config.jwtSecret) {

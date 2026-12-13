@@ -10,6 +10,10 @@
  *  - Alcohol: 1 standard drink = 10 g alcohol; low-risk ≤ 10 standard drinks/week
  *  - Smoking: no safe level
  *  - Sleep: adults 7–9 h
+ *  - Protein: ICMR-NIN 2020 RDA ≈ 0.83 g per kg body weight (more if training hard)
+ *  - Energy: Mifflin-St Jeor BMR × 1.2 + logged/iPhone active calories ≈ daily burn;
+ *    ~7700 kcal ≈ 1 kg body weight
+ *  - Heavy drinking day: ≥ 6 standard drinks (60 g alcohol, WHO "heavy episodic")
  */
 import { addDays, formatDay, parseDay, prisma, round } from "./lib.js";
 
@@ -47,20 +51,37 @@ interface Goals {
   stepGoal: number;
   waterGoalMl: number;
   sleepGoalHours: number;
+  /** Daily protein target in grams; null when body weight is unknown. */
+  proteinG: number | null;
 }
 
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
 
-function nutritionScore(cal: number, goal: number) {
+export const HEAVY_DRINKING_DAY = 6; // standard drinks
+const KCAL_PER_KG = 7700;
+
+function nutritionScore(cal: number, goal: number, protein: number, proteinGoal: number | null) {
   if (cal <= 0) return null;
   const ratio = cal / goal;
+  let calScore: number;
   // Eating under goal is penalised more gently than over (people often forget to log a snack)
   if (ratio < 1) {
     const dev = 1 - ratio;
-    return dev <= 0.15 ? 100 : clamp(100 - ((dev - 0.15) / 0.45) * 100);
+    calScore = dev <= 0.15 ? 100 : clamp(100 - ((dev - 0.15) / 0.45) * 100);
+  } else {
+    const dev = ratio - 1;
+    calScore = dev <= 0.1 ? 100 : clamp(100 - ((dev - 0.1) / 0.4) * 100);
   }
-  const dev = ratio - 1;
-  return dev <= 0.1 ? 100 : clamp(100 - ((dev - 0.1) / 0.4) * 100);
+  if (!proteinGoal) return calScore;
+  // Quality, not just quantity: a quarter of the nutrition score is hitting the protein target
+  return calScore * 0.75 + clamp((protein / proteinGoal) * 100) * 0.25;
+}
+
+/** Mifflin-St Jeor resting energy, kcal/day. Needs age, height, weight; gender "other" uses the midpoint. */
+export function bmr(p: { age: number | null; gender: string | null; heightCm: number | null; weightKg: number | null } | null) {
+  if (!p?.age || !p.heightCm || !p.weightKg) return null;
+  const base = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age;
+  return Math.round(base + (p.gender === "male" ? 5 : p.gender === "female" ? -161 : -78));
 }
 function hydrationScore(ml: number, goal: number, logged: boolean) {
   return logged ? clamp((ml / goal) * 100) : null;
@@ -148,7 +169,7 @@ async function loadDays(userId: string, from: Date, to: Date, goals: Goals): Pro
 
     const components: Record<Component, number | null> = hasData
       ? {
-          nutrition: nutritionScore(calories, goals.calorieGoal),
+          nutrition: nutritionScore(calories, goals.calorieGoal, f.reduce((s, r) => s + r.protein, 0), goals.proteinG),
           hydration: hydrationScore(waterMl, goals.waterGoalMl, dr.length > 0),
           activity: activityScore(exerciseMin, steps, goals.stepGoal),
           sleep: sleepScore(sleepHours, goals.sleepGoalHours),
@@ -184,6 +205,15 @@ async function loadDays(userId: string, from: Date, to: Date, goals: Goals): Pro
   return out;
 }
 
+/** Consecutive logged days ending at the last day (today not logged yet doesn't break it). */
+function loggingStreak(days: DayStats[]) {
+  let i = days.length - 1;
+  if (i >= 0 && !days[i].hasData) i--;
+  let n = 0;
+  for (; i >= 0 && days[i].hasData; i--) n++;
+  return n;
+}
+
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
@@ -215,6 +245,7 @@ function summarize(days: DayStats[]) {
     },
     averages: {
       calories: r(avg(nn(logged.map((d) => (d.calories > 0 ? d.calories : null))))),
+      protein: r(avg(nn(logged.map((d) => (d.calories > 0 ? d.protein : null))))),
       waterMl: r(avg(nn(logged.map((d) => (d.waterMl > 0 ? d.waterMl : null))))),
       steps: r(avg(nn(days.map((d) => d.steps)))),
       sleepHours: r(avg(nn(days.map((d) => d.sleepHours))), 1),
@@ -222,6 +253,8 @@ function summarize(days: DayStats[]) {
       stress: r(avg(nn(days.map((d) => d.stress))), 1),
     },
     drinkingDays: days.filter((d) => d.standardDrinks > 0).length,
+    heavyDrinkingDays: days.filter((d) => d.standardDrinks >= HEAVY_DRINKING_DAY).length,
+    streak: loggingStreak(days),
     smokingDays: days.filter((d) => d.cigarettes > 0).length,
     activeDays: days.filter((d) => d.exerciseMin >= 20).length,
   };
@@ -234,6 +267,7 @@ function buildInsights(
   cur: ReturnType<typeof summarize>,
   prev: ReturnType<typeof summarize>,
   goals: Goals,
+  body: Body,
 ): Insight[] {
   const out: Insight[] = [];
   const n = days.length;
@@ -246,14 +280,18 @@ function buildInsights(
     out.push({ tone: "good", title: "Alcohol-free", text: `No alcohol in the last ${n} days. Your liver and sleep thank you.` });
   } else {
     const wk = cur.perWeek.standardDrinks;
+    const heavy = cur.heavyDrinkingDays;
     out.push({
-      tone: wk > 10 ? "warn" : "info",
+      tone: wk > 10 || heavy > 0 ? "warn" : "info",
       title: "Alcohol",
       text:
         `${cur.totals.standardDrinks} standard drinks on ${cur.drinkingDays} of ${n} days (≈${wk}/week). ` +
         (wk > 10
           ? "That's above the low-risk limit of 10 per week. Try adding more alcohol-free days."
-          : "Within the low-risk limit, but less is always better."),
+          : "Within the low-risk limit, but less is always better.") +
+        (heavy > 0
+          ? ` ${heavy} heavy drinking day${heavy > 1 ? "s" : ""} (${HEAVY_DRINKING_DAY}+ drinks in one day). Big single sessions are especially hard on your liver, heart and sleep.`
+          : ""),
     });
   }
 
@@ -358,7 +396,53 @@ function buildInsights(
     });
   }
 
+  // Protein
+  if (goals.proteinG && cur.averages.protein != null) {
+    const p = cur.averages.protein;
+    const trains = cur.perWeek.exerciseMin >= 90 && cur.activeDays >= Math.min(3, n);
+    const weight = goals.proteinG / 0.83;
+    out.push({
+      tone: p >= goals.proteinG * 0.9 ? "good" : "warn",
+      title: "Protein",
+      text: [
+        `Average ${p} g/day on logged days (target ≈${goals.proteinG} g, 0.83 g per kg).`,
+        p < goals.proteinG * 0.9 && "Add dal, paneer, curd, eggs, chicken or soya to meals.",
+        trains && `Since you train regularly, ${Math.round(weight * 1.2)}–${Math.round(weight * 1.6)} g helps muscle recovery.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    });
+  }
+
+  // Energy balance (needs age, gender, height, weight in the profile)
+  if (body.energyBalance != null && body.maintenanceKcal != null && body.projectedKgPerWeek != null) {
+    const bal = body.energyBalance;
+    const kg = Math.abs(body.projectedKgPerWeek);
+    const steady = Math.abs(bal) < 150;
+    out.push({
+      tone: bal < -1000 || (bal > 300 && (body.bmi ?? 0) >= 23) ? "warn" : "info",
+      title: "Energy balance",
+      text:
+        `You burn ≈${body.maintenanceKcal} kcal/day (resting ${body.bmrKcal} + activity) and eat ` +
+        (steady
+          ? "about the same, so your weight should stay steady."
+          : `≈${Math.abs(bal)} kcal ${bal < 0 ? "less" : "more"}, enough to ${bal < 0 ? "lose" : "gain"} about ${kg} kg a week.`) +
+        (bal < -1000 ? " That's a steep deficit; aim for no more than ~500–750 kcal below." : ""),
+    });
+  } else if (body.bmrKcal == null && cur.averages.calories != null) {
+    out.push({ tone: "info", title: "Energy balance", text: "Add your age, gender, height and weight in Profile to see how many calories you burn and your weight trend." });
+  }
+
+  // Weight trend from check-ins / iPhone
+  if (body.weightChangeKg != null && Math.abs(body.weightChangeKg) >= 0.3) {
+    const w = body.weightChangeKg;
+    out.push({ tone: "info", title: "Weight", text: `${w > 0 ? "Up" : "Down"} ${Math.abs(w)} kg over this period (now ${body.weightKg} kg).` });
+  }
+
   // Consistency
+  if (cur.streak >= 3) {
+    out.push({ tone: "good", title: "Streak", text: `🔥 ${cur.streak}-day logging streak. Keep it going!` });
+  }
   if (cur.daysLogged < n * 0.6) {
     out.push({
       tone: "info",
@@ -367,7 +451,40 @@ function buildInsights(
     });
   }
 
+  // Lead with the single most useful thing to work on
+  const focus = (Object.keys(WEIGHTS) as Component[])
+    .filter((k) => cur.components[k] != null && cur.components[k]! < 60)
+    .sort((a, b) => cur.components[a]! - cur.components[b]!)[0];
+  if (focus) {
+    out.unshift({
+      tone: "warn",
+      title: `Focus on ${FOCUS[focus].label}`,
+      text: `${FOCUS[focus].label[0].toUpperCase() + FOCUS[focus].label.slice(1)} is your weakest area (${cur.components[focus]}/100). ${FOCUS[focus].tip}`,
+    });
+  }
+
   return out;
+}
+
+const FOCUS: Record<Component, { label: string; tip: string }> = {
+  nutrition: { label: "nutrition", tip: "Log every meal, stay near your calorie goal and include protein at each meal." },
+  hydration: { label: "hydration", tip: "Keep a bottle nearby and tap “+1 Glass water” on the Today screen each time." },
+  activity: { label: "activity", tip: "A brisk 30-minute walk counts. Aim for 5 days a week." },
+  sleep: { label: "sleep", tip: "Keep a fixed bedtime and put the phone away 30 minutes before." },
+  alcohol: { label: "alcohol", tip: "Plan alcohol-free days and alternate each drink with a glass of water." },
+  smoking: { label: "smoking", tip: "Delay each cigarette by 10 minutes and cut one a day each week." },
+};
+
+interface Body {
+  weightKg: number | null;
+  bmi: number | null;
+  bmrKcal: number | null;
+  /** Average estimated daily burn on logged days (BMR × 1.2 + active calories). */
+  maintenanceKcal: number | null;
+  /** Average intake minus burn on days with food logged (needs ≥ 3 such days). */
+  energyBalance: number | null;
+  projectedKgPerWeek: number | null;
+  weightChangeKg: number | null;
 }
 
 export async function analyze(userId: string, endDay: string, days: number) {
@@ -382,18 +499,38 @@ export async function analyze(userId: string, endDay: string, days: number) {
     stepGoal: profile?.stepGoal ?? 8000,
     waterGoalMl: profile?.waterGoalMl ?? 2500,
     sleepGoalHours: profile?.sleepGoalHours ?? 7.5,
+    proteinG: profile?.weightKg ? Math.round(profile.weightKg * 0.83) : null,
   };
 
   const [cur, prev] = await Promise.all([loadDays(userId, from, to, goals), loadDays(userId, prevFrom, prevTo, goals)]);
   const curSum = summarize(cur);
   const prevSum = summarize(prev);
 
+  const rest = bmr(profile);
+  const burn = (d: DayStats) => rest! * 1.2 + d.caloriesBurned;
+  const loggedDays = cur.filter((d) => d.hasData);
+  const foodDays = cur.filter((d) => d.calories > 0);
+  const maintenance = rest && loggedDays.length ? Math.round(avg(loggedDays.map(burn))!) : null;
+  const balance = rest && foodDays.length >= 3 ? Math.round(avg(foodDays.map((d) => d.calories - burn(d)))!) : null;
+  const weights = cur.map((d) => d.weightKg).filter((w): w is number => w != null);
+  const weightKg = weights.at(-1) ?? profile?.weightKg ?? null;
+  const body: Body = {
+    weightKg,
+    bmi: weightKg && profile?.heightCm ? round(weightKg / (profile.heightCm / 100) ** 2, 1) : null,
+    bmrKcal: rest,
+    maintenanceKcal: maintenance,
+    energyBalance: balance,
+    projectedKgPerWeek: balance == null ? null : round((balance * 7) / KCAL_PER_KG, 2),
+    weightChangeKg: weights.length >= 2 ? round(weights.at(-1)! - weights[0], 1) : null,
+  };
+
   return {
     range: { from: formatDay(from), to: formatDay(to), days },
     goals,
+    body,
     days: cur,
     summary: curSum,
     previous: { score: prevSum.score, totals: prevSum.totals, daysLogged: prevSum.daysLogged },
-    insights: buildInsights(cur, curSum, prevSum, goals),
+    insights: buildInsights(cur, curSum, prevSum, goals, body),
   };
 }
