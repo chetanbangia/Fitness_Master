@@ -13,7 +13,6 @@ on:
 jobs:
   ping:
     runs-on: ubuntu-latest
-    if: ${{ vars.VITALS_API_URL != '' }}
     steps:
       - name: Ping the API
         run: curl --silent --show-error --max-time 90 --retry 2 "${{ vars.VITALS_API_URL || 'https://vitals-api-xxtn.onrender.com' }}/" > /dev/null
