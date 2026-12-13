@@ -147,7 +147,22 @@ interface Week {
   previousScore: number | null;
   daysLogged: number;
   todayScore: number | null;
-  today: { calories: number; protein: number; carbs: number; fat: number; waterMl: number; steps: number | null } | null;
+  today: {
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+    waterMl: number;
+    steps: number | null;
+    exerciseMin: number;
+    caloriesBurned: number;
+    sleepHours: number | null;
+    mood: number | null;
+    stress: number | null;
+    weightKg: number | null;
+  } | null;
+  exerciseMinWeek: number;
+  activeDays: number;
   waterGoalMl: number;
   stepGoal: number;
   avgWaterMl: number | null;
@@ -217,6 +232,20 @@ function MemberCard({ u, onOpen }: { u: AdminUser; onOpen: () => void }) {
       ) : (
         <p className="mt-3 text-[14px] text-ink2">Targets appear once they enter their height, weight, age and goal.</p>
       )}
+      <div className="mt-3.5 grid grid-cols-4 gap-1.5 border-t border-sep/50 pt-3 text-center">
+        {[
+          ["Workout", w.today?.exerciseMin ? `${w.today.exerciseMin} min` : "–", `${w.exerciseMinWeek} min / wk`],
+          ["Burned", w.today?.caloriesBurned ? `${w.today.caloriesBurned}` : "–", "kcal active"],
+          ["Sleep", w.today?.sleepHours != null ? `${w.today.sleepHours} h` : "–", w.today?.mood ? `mood ${["😫", "😕", "😐", "🙂", "😄"][w.today.mood - 1]}` : "mood –"],
+          ["Weight", w.today?.weightKg != null ? `${w.today.weightKg}` : "–", "kg"],
+        ].map(([l, v, sub]) => (
+          <div key={l} className="rounded-[14px] bg-fill/70 px-1 py-2">
+            <div className="num text-[15px] font-bold leading-tight">{v}</div>
+            <div className="text-[11px] font-medium text-ink2">{l}</div>
+            <div className="text-[10px] text-ink2">{sub}</div>
+          </div>
+        ))}
+      </div>
       <WaterSteps water={w.today?.waterMl ?? 0} waterGoal={w.waterGoalMl} steps={w.today?.steps ?? null} stepGoal={w.stepGoal} avgWater={w.avgWaterMl} avgSteps={w.avgSteps} />
       <div className="mt-3.5 space-y-1.5 border-t border-sep/50 pt-3">
         {habits.map(([emoji, label, harm, bad]) => (
