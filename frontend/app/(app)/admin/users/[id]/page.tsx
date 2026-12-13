@@ -132,6 +132,10 @@ function AdminUser() {
             <List>
               <Row label="Joined" value={shortDay(u.createdAt.slice(0, 10))} />
               {d.invitedBy && <Row label="Invited by" value={d.invitedBy} />}
+              <Row
+                label="Signs in with"
+                value={[u.hasGoogle && "Google", u.hasPassword && "Password"].filter(Boolean).join(" + ") || "Google (not yet)"}
+              />
               <Row label="Last login" value={timeAgo(u.lastLoginAt)} />
               <Row label="Last log" value={u.lastLogDate ? (u.lastLogDate === today() ? "Today" : shortDay(u.lastLogDate)) : "Never"} />
               <Row label="iPhone sync" value={timeAgo(u.lastSyncAt)} />
@@ -164,10 +168,6 @@ function AdminUser() {
           <Section title="Manage">
             <List>
               <Row label={<span className="text-accent">Edit name / email</span>} onClick={() => setEdit(true)} />
-              <Row
-                label="Admin access"
-                right={<Toggle checked={u.role === "ADMIN"} onChange={(v) => (isMe ? toast("You can't change your own role", "error") : patch({ role: v ? "ADMIN" : "USER" }, v ? "Now an admin" : "Admin removed"))} />}
-              />
               <Row
                 label="Account enabled"
                 right={<Toggle checked={u.active} onChange={(v) => (isMe ? toast("You can't disable yourself", "error") : patch({ active: v }, v ? "Account enabled" : "Account disabled"))} />}

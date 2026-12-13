@@ -18,7 +18,7 @@ iPhone Shortcut (nightly Health sync) ──► Render: Express API (backend/) �
 
 ## Features
 
-- **Daily logging** with one-handed bottom sheets: food (91 Indian and common foods with calories and
+- **Daily logging** with one-handed bottom sheets: food (109 Indian and common foods, including full and half plate combos like rajma chawal and kadhi chawal, with calories and
   macros, or custom), water/tea/coffee, alcohol (type, peg size 30/60 ml, count, ABV, converted to
   standard drinks), smoking, workouts (36 exercises, duration, intensity, converted to calories via MET),
   other activities, and a daily check-in for sleep, mood, stress and weight.
@@ -27,9 +27,22 @@ iPhone Shortcut (nightly Health sync) ──► Render: Express API (backend/) �
 - **Insights**: weekly/monthly/3-month trends, comparison with the previous period, WHO-style guidance
   (150 active min/week, ≤10 standard drinks/week, 7–9 h sleep) and patterns such as
   "you sleep 1.2 h less after drinking days".
-- **Apple Health sync** through an iOS Shortcut. The Health Auto Export app also works.
-- **Invite-only**: the first account becomes the admin, and everyone else needs an invite code.
-- **Admin panel**: stats, users (search/filter, edit, enable/disable, make admin, reset password,
+- **Body & energy model**: resting burn (Mifflin-St Jeor BMR) plus workouts and iPhone active energy gives your
+  daily burn, energy balance (kcal/day) and expected weight change per week. Also tracks a protein target
+  (0.83 g/kg, more if you train), heavy drinking days (6+ drinks), weight trend, logging streak, and leads with
+  the one area to focus on.
+- **iPhone Fitness sync** (Apple Health): a guided **Connect** page (Today → Connect iPhone Fitness) with
+  copy-ready steps and a live "Connected" check. Steps, distance, Move calories, floors, weight and
+  workouts arrive through a free iOS Shortcut or the Health Auto Export app. Today shows Move and
+  step progress against your goals.
+- **Members and a separate admin dashboard**: members (e.g. Chetan and Nilesh) each log their own day and see
+  only their own analysis. The admin is a dashboard-only login at **/admin**: it never logs data, isn't counted
+  as a member, and has its own Log out so you can switch to a member account.
+- **Private group**: members join when the admin adds their email
+  (with a password, or Google-only), or with an invite code.
+- **Continue with Google** (optional): anyone the admin has added signs in with their Gmail, no password needed.
+  Everyone can change their password in Profile, and Google-only accounts can set one.
+- **Admin panel**: stats, this week's score for every member, users (search/filter, edit, enable/disable, reset password,
   reset sync key, delete, view their health if they allow it), invites (share via WhatsApp),
   and editing the food and exercise lists.
 - **iPhone-first UI**: safe areas for the Dynamic Island and home bar, bottom tab bar, bottom sheets,
@@ -48,7 +61,7 @@ npm run db:local          # local Postgres on port 5433 (leave running)
 # Terminal 2: API
 cd backend
 cp .env.example .env      # already points at the local DB
-npx prisma db push        # create tables
+npx prisma migrate deploy # create tables
 npm run seed              # food + exercise lists
 npm run dev               # http://localhost:4000
 
@@ -59,7 +72,9 @@ echo NEXT_PUBLIC_API_URL=http://localhost:4000 > .env.local
 npm run dev               # http://localhost:3000
 ```
 
-Open http://localhost:3000. The first account you create becomes the **admin**.
+Open http://localhost:3000 for members and http://localhost:3000/admin for the admin dashboard.
+On an empty database the first account you create becomes the admin login; or create accounts with
+`BOOTSTRAP_ACCOUNTS` (below) and run `npm run seed`.
 
 To try it on your iPhone over Wi-Fi, run `npm run dev -- -H 0.0.0.0` in `frontend/`, open
 `http://<your-PC-IP>:3000`, and set `NEXT_PUBLIC_API_URL` and the backend `CORS_ORIGINS` to use your PC's IP.
@@ -73,7 +88,14 @@ Put this folder in a **GitHub repo** first; both Render and Vercel deploy from G
    **vitals-api** and the **vitals-db** Postgres database.
 2. When asked for `CORS_ORIGINS`, enter your Vercel URL (you can set it after step 2; any
    `*.vercel.app` preview URL is also allowed once one Vercel URL is listed).
-3. On each deploy the API runs migrations, seeds the food/exercise lists and starts.
+3. Optional settings on the **vitals-api** service (Environment tab):
+   - `BOOTSTRAP_ACCOUNTS`: starting accounts, created on the next deploy if they don't exist yet.
+     One per line or separated by `;`, as `Name | email | password | admin`. Leave the password empty
+     for a Google-only account and leave off `| admin` for a normal member. Example:
+     `Admin | admin@example.com | <password> | admin; Chetan | <email> | <password>; Nilesh | <email> | <password>`. Existing accounts are never
+     changed, so passwords changed in the app stay changed. You can delete this variable after the first deploy.
+   - `GOOGLE_CLIENT_ID`: turns on "Continue with Google" (see below).
+4. On each deploy the API runs migrations, seeds the food/exercise lists and starts.
    Check that `https://<your-api>.onrender.com/healthz` returns `{"ok":true}`.
 
 > **Free vs paid on Render:** a free web service sleeps after ~15 min idle and takes up to a minute to wake,
@@ -87,18 +109,33 @@ Put this folder in a **GitHub repo** first; both Render and Vercel deploy from G
 3. Environment variable `NEXT_PUBLIC_API_URL` = `https://<your-api>.onrender.com`.
 4. Deploy. Then go back to Render and set `CORS_ORIGINS` to the Vercel URL, e.g. `https://vitals-xyz.vercel.app`.
 
-### 3. First run
+### 3. Google sign-in (optional)
+1. Go to console.cloud.google.com → create a project (any name).
+2. **APIs & Services → OAuth consent screen**: choose **External**, fill in app name and your email, and
+   publish it (or add your friends' Gmails as test users).
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID → Web application**.
+   - Authorized JavaScript origins: your Vercel URL, e.g. `https://vitals-xyz.vercel.app` (and `http://localhost:3000` for local testing)
+   - Authorized redirect URIs: `https://vitals-xyz.vercel.app/auth/google` (and `http://localhost:3000/auth/google`)
+4. Copy the **Client ID** (ends in `.apps.googleusercontent.com`) into `GOOGLE_CLIENT_ID` on Render.
+   No client secret is needed. The "Continue with Google" button appears once it's set.
+
+To let someone new in: Admin → Users → **+ Add** → their name and Gmail → "Google" → **Add & share**.
+They open the app and tap **Continue with Google**. An account that already has a password links to Google
+automatically the first time its owner signs in with the same Gmail.
+
+### 4. First run
 1. Open the Vercel URL on your iPhone in **Safari** → **Share → Add to Home Screen**.
-2. Create your account. Do this right away, because the first account becomes the admin.
+2. Log in with an account from `BOOTSTRAP_ACCOUNTS`, or create your account right away
+   (the first account becomes the admin login). The admin dashboard is at `/admin`.
 3. Profile → fill in age, height, weight and goals.
-4. Admin → Invites → **New invite** → share the code with friends.
+4. Add friends in Admin → Users → **+ Add**, or share an invite code from Admin → Invites.
 5. Set up the iPhone sync: see [shortcut/README.md](shortcut/README.md).
 
 ## How the score works
 
 | Part | Weight | 100 points when… |
 |---|---|---|
-| Nutrition | 20% | calories within ~10–15% of your goal |
+| Nutrition | 20% | calories within ~10–15% of your goal (75%) and protein target met (25%) |
 | Activity | 25% | 30+ active minutes and/or step goal reached |
 | Sleep | 15% | within your goal −0.5 h / +1.5 h |
 | Alcohol | 15% | 0 drinks (1 std = 80, 2 = 60, ≤4 = 35, more = 10) |
@@ -119,6 +156,6 @@ Rules live in `backend/src/analysis.ts` and are easy to tweak.
 | `POST /logs/{food,drink,alcohol,smoking,exercise,other}`, `DELETE /logs/:type/:id` | logging |
 | `PUT /logs/checkin`, `GET /logs/day?date=` | daily check-in, one day's entries |
 | `GET /analysis/summary?days=1\|7\|14\|30\|90&end=YYYY-MM-DD` | scores, trends, insights |
-| `POST /health/sync` (header `X-API-Key`) | Apple Health data from the Shortcut |
+| `GET/POST /health/sync/:key` (or `POST /health/sync` with header `X-API-Key`) | Apple Health data from the iPhone |
 | `GET/POST/PATCH/DELETE /catalog/foods…`, `/catalog/exercises…` | master lists (edit = admin) |
 | `/admin/stats`, `/admin/users…`, `/admin/invites…` | admin panel |

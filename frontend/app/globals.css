@@ -16,6 +16,23 @@
   --warn-ink: #8a5a00;
   --crit: #dc3c3d;
   --crit-ink: #b3261e;
+
+  /* Premium surface system: layered shadows + hairline edges instead of flat cards */
+  --edge: rgba(0, 0, 0, 0.05);
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 16px -4px rgba(16, 24, 40, 0.08);
+  --shadow-float: 0 10px 40px -10px rgba(16, 24, 40, 0.28), 0 2px 8px rgba(16, 24, 40, 0.06);
+  --glow-a: rgba(52, 199, 89, 0.16);
+  --glow-b: rgba(0, 122, 255, 0.14);
+  --hero-from: #0b1324;
+  --hero-to: #18233d;
+
+  /* Liquid Glass (iOS 26): translucent material with a light-catching rim */
+  --glass-fill: rgba(255, 255, 255, 0.58);
+  --glass-rim: rgba(255, 255, 255, 0.9);
+  --glass-rim-low: rgba(255, 255, 255, 0.25);
+  --glass-shine: inset 0 1px 0.5px rgba(255, 255, 255, 0.85), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.35);
+  /* The day's mood: Today sets this from the health score, and the background glows with it */
+  --aura: #0a84ff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -31,6 +48,17 @@
     --good-ink: #30d158;
     --warn-ink: #ffd60a;
     --crit-ink: #ff6961;
+    --edge: rgba(255, 255, 255, 0.07);
+    --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px -8px rgba(0, 0, 0, 0.6);
+    --shadow-float: 0 12px 40px -8px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --glow-a: rgba(48, 209, 88, 0.12);
+    --glow-b: rgba(10, 132, 255, 0.14);
+    --hero-from: #101a30;
+    --hero-to: #0a0f1c;
+    --glass-fill: rgba(40, 40, 46, 0.5);
+    --glass-rim: rgba(255, 255, 255, 0.32);
+    --glass-rim-low: rgba(255, 255, 255, 0.06);
+    --glass-shine: inset 0 1px 0.5px rgba(255, 255, 255, 0.22), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.08);
   }
 }
 
@@ -49,6 +77,10 @@
   --color-warn-ink: var(--warn-ink);
   --color-crit: var(--crit);
   --color-crit-ink: var(--crit-ink);
+  --color-edge: var(--edge);
+  --shadow-card: var(--shadow-card);
+  --shadow-float: var(--shadow-float);
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
 }
@@ -63,6 +95,139 @@ body {
   color: var(--ink);
   font-family: var(--font-sans);
   overscroll-behavior-y: none;
+  letter-spacing: -0.011em;
+}
+
+/* Living background: soft colour fields that drift slowly. The main one follows the day's mood (--aura). */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: 50%;
+  filter: blur(60px);
+  will-change: transform;
+}
+body::before {
+  top: -160px;
+  left: -120px;
+  width: 420px;
+  height: 420px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--aura) 38%, transparent), transparent 70%);
+  transition: background 1.2s ease;
+  animation: drift-a 26s ease-in-out infinite alternate;
+}
+body::after {
+  top: -80px;
+  right: -140px;
+  width: 380px;
+  height: 380px;
+  background: radial-gradient(circle, color-mix(in srgb, #bf5af2 22%, transparent), transparent 70%);
+  animation: drift-b 32s ease-in-out infinite alternate;
+}
+@media (prefers-color-scheme: dark) {
+  body::before {
+    background: radial-gradient(circle, color-mix(in srgb, var(--aura) 30%, transparent), transparent 70%);
+  }
+  body::after {
+    background: radial-gradient(circle, color-mix(in srgb, #5e5ce6 24%, transparent), transparent 70%);
+  }
+}
+@keyframes drift-a {
+  to {
+    transform: translate(90px, 60px) scale(1.15);
+  }
+}
+@keyframes drift-b {
+  to {
+    transform: translate(-70px, 110px) scale(0.9);
+  }
+}
+
+/*
+ * Liquid Glass: for controls and navigation that float over content (tab bar, buttons, sheets),
+ * like iOS 26. Content cards stay solid so text is always easy to read.
+ */
+.liquid {
+  position: relative;
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: blur(20px) saturate(190%);
+  backdrop-filter: blur(20px) saturate(190%);
+  box-shadow: var(--glass-shine), var(--shadow-float);
+}
+/* The rim: a hairline that catches light top-left and bottom-right */
+.liquid::before,
+.rim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(135deg, var(--glass-rim), var(--glass-rim-low) 35%, transparent 55%, var(--glass-rim-low) 75%, var(--glass-rim));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.rim {
+  position: relative;
+}
+/* Glass lights up under the finger */
+.liquid.pressable::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(80% 80% at 50% 0%, rgba(255, 255, 255, 0.55), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.liquid.pressable:active::after {
+  opacity: 0.6;
+}
+
+/* iOS 26 scroll edge: content softly blurs out under the status bar */
+.scroll-edge {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: calc(env(safe-area-inset-top) + 20px);
+  z-index: 30;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask: linear-gradient(#000 40%, transparent);
+  mask: linear-gradient(#000 40%, transparent);
+}
+
+/* Numbers: rounded, even-width digits (like Apple Fitness) */
+.num {
+  font-family: var(--font-rounded);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.surface {
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  outline: 1px solid var(--edge);
+  outline-offset: -1px;
+}
+
+.hero {
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(10, 132, 255, 0.35), transparent 55%),
+    radial-gradient(90% 80% at 0% 100%, rgba(52, 199, 89, 0.22), transparent 60%),
+    linear-gradient(160deg, var(--hero-from), var(--hero-to));
+  box-shadow: var(--shadow-float);
+  color: #fff;
+}
+
+.glass {
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
 }
 
 /* 16px stops iOS Safari from zooming into inputs */
@@ -80,7 +245,7 @@ textarea {
   padding-bottom: env(safe-area-inset-bottom);
 }
 .pb-tabbar {
-  padding-bottom: calc(env(safe-area-inset-bottom) + 84px);
+  padding-bottom: calc(env(safe-area-inset-bottom) + 104px);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -106,17 +271,89 @@ textarea {
     opacity: 1;
   }
 }
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ring-draw {
+  from {
+    stroke-dashoffset: var(--ring-c);
+  }
+}
+@keyframes wave {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-wave {
+  animation: wave 3.2s linear infinite;
+}
+.animate-pop {
+  animation: pop 0.38s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
 .animate-sheet {
-  animation: sheet-up 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+  animation: sheet-up 0.5s cubic-bezier(0.32, 1.25, 0.6, 1);
+}
+.animate-rise {
+  animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Children enter one after another */
+.stagger > * {
+  animation: rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.stagger > *:nth-child(2) { animation-delay: 0.05s; }
+.stagger > *:nth-child(3) { animation-delay: 0.1s; }
+.stagger > *:nth-child(4) { animation-delay: 0.15s; }
+.stagger > *:nth-child(5) { animation-delay: 0.2s; }
+.stagger > *:nth-child(n + 6) { animation-delay: 0.25s; }
+.ring-draw {
+  animation: ring-draw 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--fill) 0%, color-mix(in srgb, var(--fill) 45%, var(--card)) 50%, var(--fill) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: 12px;
 }
 .animate-fade {
   animation: fade-in 0.2s ease-out;
 }
 
 .pressable {
-  transition: transform 0.12s ease, opacity 0.12s ease;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 }
 .pressable:active {
-  transform: scale(0.97);
-  opacity: 0.8;
+  transform: scale(0.96);
+  opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+  }
 }

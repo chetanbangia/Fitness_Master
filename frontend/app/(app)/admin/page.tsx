@@ -6,22 +6,22 @@ import { api, type Exercise, type FoodItem, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { shiftDay, shortDay, timeAgo, today } from "@/lib/date";
 import { Button, Card, Chips, cx, Empty, ErrorText, Field, LargeTitle, List, Row, Section, Segmented, Sheet, Spinner, TextInput, useToast } from "@/components/ui";
+import { scoreStatus } from "@/components/charts";
 
 type Tab = "overview" | "users" | "invites" | "lists";
 
 export default function AdminPage() {
-  const { user } = useAuth();
-  const router = useRouter();
+  const { logout } = useAuth();
   const [tab, setTab] = useState<Tab>("overview");
-
-  useEffect(() => {
-    if (user && user.role !== "ADMIN") router.replace("/");
-  }, [user, router]);
-  if (user?.role !== "ADMIN") return null;
 
   return (
     <div>
-      <LargeTitle title="Admin" subtitle="Manage everyone" />
+      <div className="flex items-start justify-between">
+        <LargeTitle title="Admin" subtitle="Dashboard" />
+        <button onClick={() => logout()} className="pressable mt-5 mr-4 shrink-0 rounded-full bg-fill px-3.5 py-1.5 text-[15px] font-semibold text-crit-ink">
+          Log out
+        </button>
+      </div>
       <div className="px-4 pb-4">
         <Segmented
           value={tab}
@@ -58,13 +58,16 @@ interface Stats {
 }
 
 function Overview({ onUsers }: { onUsers: () => void }) {
+  const router = useRouter();
   const [s, setS] = useState<Stats | null>(null);
+  const [members, setMembers] = useState<AdminUser[] | null>(null);
   useEffect(() => {
     api<Stats>("/admin/stats").then(setS);
+    api<{ users: AdminUser[] }>("/admin/users").then((r) => setMembers(r.users.filter((u) => u.active)));
   }, []);
   if (!s) return <div className="flex justify-center py-20"><Spinner /></div>;
   const tiles: [string, number, string][] = [
-    ["👥 Members", s.users, `${s.activeUsers} active · ${s.admins} admin`],
+    ["👥 Members", s.users, `${s.activeUsers} active`],
     ["📝 Logged today", s.loggedToday, `of ${s.activeUsers} members`],
     ["📅 Active this week", s.loggedThisWeek, "logged in last 7 days"],
     ["📱 iPhone syncing", s.syncingIphone, "synced in last 7 days"],
@@ -84,6 +87,30 @@ function Overview({ onUsers }: { onUsers: () => void }) {
           ))}
         </div>
       </Section>
+      <Section title="This week" footer="Average health score over the last 7 days. Tap someone to see their details.">
+        {!members ? (
+          <Card className="flex justify-center py-6"><Spinner /></Card>
+        ) : (
+          <List>
+            {[...members]
+              .sort((a, b) => (b.week?.score ?? -1) - (a.week?.score ?? -1))
+              .map((u) => (
+                <Row
+                  key={u.id}
+                  icon={<Avatar user={u} />}
+                  label={u.name}
+                  detail={
+                    !u.week
+                      ? "Keeps their data private"
+                      : `Logged ${u.week.daysLogged}/7 days · Today ${u.week.todayScore ?? "–"}`
+                  }
+                  right={u.week ? <WeekScore week={u.week} /> : <span className="text-[15px] text-ink2">🔒</span>}
+                  onClick={() => router.push(`/admin/users/${u.id}`)}
+                />
+              ))}
+          </List>
+        )}
+      </Section>
       <Section title="Master lists">
         <List>
           <Row label="Foods" value={s.foods} />
@@ -101,17 +128,53 @@ function Overview({ onUsers }: { onUsers: () => void }) {
 
 // ---------- Users ----------
 
-type AdminUser = User & { shareWithAdmin: boolean; lastLogDate: string | null };
+interface Week {
+  score: number | null;
+  previousScore: number | null;
+  daysLogged: number;
+  todayScore: number | null;
+}
+type AdminUser = User & { shareWithAdmin: boolean; lastLogDate: string | null; week: Week | null };
+
+function Avatar({ user }: { user: User }) {
+  if (user.avatarUrl) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={user.avatarUrl} alt="" referrerPolicy="no-referrer" className={cx("h-10 w-10 shrink-0 rounded-full object-cover", !user.active && "opacity-40")} />;
+  }
+  return (
+    <span className={cx("flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[17px] font-semibold", user.active ? "bg-accent/15 text-accent" : "bg-fill text-ink2")}>
+      {user.name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+/** 7-day score with status icon + label (never colour alone) and change vs the week before. */
+function WeekScore({ week }: { week: Week }) {
+  const st = scoreStatus(week.score);
+  const delta = week.score != null && week.previousScore != null ? week.score - week.previousScore : null;
+  if (week.score == null) return <span className="shrink-0 text-[13px] text-ink2">No logs yet</span>;
+  return (
+    <div className="shrink-0 text-right">
+      <div className="text-[20px] font-bold tabular-nums leading-none">{week.score ?? "–"}</div>
+      <div className={cx("mt-1 text-[12px] font-medium", st.ink)}>
+        {st.icon} {st.label}
+        {delta != null && delta !== 0 && <span className="ml-1 text-ink2">{delta > 0 ? `+${delta}` : delta}</span>}
+      </div>
+    </div>
+  );
+}
 
 function Users() {
   const router = useRouter();
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "inactive" | "disabled">("all");
+  const [adding, setAdding] = useState(false);
 
+  const load = useCallback(() => api<{ users: AdminUser[] }>("/admin/users").then((r) => setUsers(r.users)), []);
   useEffect(() => {
-    api<{ users: AdminUser[] }>("/admin/users").then((r) => setUsers(r.users));
-  }, []);
+    load();
+  }, [load]);
 
   if (!users) return <div className="flex justify-center py-20"><Spinner /></div>;
 
@@ -128,7 +191,12 @@ function Users() {
   return (
     <>
       <div className="space-y-3 px-4 pb-4">
-        <TextInput placeholder="🔍  Search name or email" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="flex gap-2">
+          <TextInput placeholder="🔍  Search name or email" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Button className="shrink-0" onClick={() => setAdding(true)}>
+            + Add
+          </Button>
+        </div>
         <Chips
           value={filter}
           onChange={setFilter}
@@ -148,26 +216,97 @@ function Users() {
             {shown.map((u) => (
               <Row
                 key={u.id}
-                icon={
-                  <span className={cx("flex h-10 w-10 items-center justify-center rounded-full text-[17px] font-semibold", u.active ? "bg-accent/15 text-accent" : "bg-fill text-ink2")}>
-                    {u.name.slice(0, 1).toUpperCase()}
-                  </span>
-                }
+                icon={<Avatar user={u} />}
                 label={
                   <span className={cx(!u.active && "text-ink2 line-through")}>
                     {u.name}
-                    {u.role === "ADMIN" && <span className="ml-2 rounded bg-fill px-1.5 py-0.5 text-[11px] font-semibold text-ink2">ADMIN</span>}
                   </span>
                 }
                 detail={`Last log: ${u.lastLogDate ? (u.lastLogDate === today() ? "today" : shortDay(u.lastLogDate)) : "never"} · Sync: ${timeAgo(u.lastSyncAt)}`}
-                chevron
+                right={u.week ? <WeekScore week={u.week} /> : undefined}
                 onClick={() => router.push(`/admin/users/${u.id}`)}
               />
             ))}
           </List>
         )}
       </Section>
+      <AddPersonSheet open={adding} onClose={() => setAdding(false)} onAdded={load} />
     </>
+  );
+}
+
+function AddPersonSheet({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: () => void }) {
+  const toast = useToast();
+  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [method, setMethod] = useState<"google" | "password">("google");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
+
+  const submit = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const email = form.email.trim().toLowerCase();
+      await api("/admin/users", {
+        body: { name: form.name, email, password: method === "password" ? form.password : undefined },
+      });
+      onAdded();
+      onClose();
+      setForm({ name: "", email: "", password: "" });
+      const how =
+        method === "google"
+          ? `Tap “Continue with Google” and pick ${email}.`
+          : `Log in with ${email} and the password I gave you, then change it in Profile.`;
+      const text = `You're added to Vitals 💪\n${location.origin}/login\n${how}`;
+      if (navigator.share) {
+        await navigator.share({ text }).catch(() => {});
+      } else {
+        await navigator.clipboard?.writeText(text).catch(() => {});
+        toast("Added. Message copied, paste it in WhatsApp");
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} onClose={onClose} title="Add Person">
+      <List>
+        <Field label="Name" placeholder="Rahul" value={form.name} onChange={set("name")} />
+        <Field label="Email" type="email" inputMode="email" autoCapitalize="none" placeholder="name@gmail.com" value={form.email} onChange={set("email")} />
+      </List>
+      <p className="mt-5 mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-ink2">How they sign in</p>
+      <Segmented
+        value={method}
+        onChange={setMethod}
+        options={[
+          { value: "google", label: "Google" },
+          { value: "password", label: "Password" },
+        ]}
+      />
+      {method === "password" ? (
+        <div className="mt-3">
+          <List>
+            <Field label="Password" type="text" autoCapitalize="none" autoComplete="off" placeholder="8+ characters" value={form.password} onChange={set("password")} />
+          </List>
+          <p className="mt-2 px-1 text-[13px] text-ink2">They can change it later in Profile.</p>
+        </div>
+      ) : (
+        <p className="mt-2 px-1 text-[13px] text-ink2">They tap “Continue with Google” with this Gmail. No password needed.</p>
+      )}
+      <ErrorText>{error}</ErrorText>
+      <Button
+        className="mt-5 w-full"
+        loading={busy}
+        disabled={!form.name.trim() || !form.email.includes("@") || (method === "password" && form.password.length < 8)}
+        onClick={submit}
+      >
+        Add & share
+      </Button>
+    </Sheet>
   );
 }
 

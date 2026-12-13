@@ -5,7 +5,7 @@ import type { DayStats, Insight, Summary } from "@/lib/api";
 import { shortDay, weekdayLetter } from "@/lib/date";
 import { COMPONENT_META } from "@/lib/meta";
 import { BarChart, ScoreBars, ScoreRing } from "./charts";
-import { Card, cx, Section, Segmented, Spinner, useToast } from "./ui";
+import { Card, cx, Section, Segmented, Skeleton, useToast } from "./ui";
 
 type MetricKey = "score" | "steps" | "exerciseMin" | "sleepHours" | "calories" | "waterMl" | "standardDrinks" | "cigarettes";
 
@@ -55,23 +55,28 @@ export function InsightsView({ fetchSummary }: { fetchSummary: (days: number) =>
       </div>
 
       {!data ? (
-        <div className="flex justify-center py-20"><Spinner /></div>
+        <div className="space-y-3 px-4">
+          <Skeleton className="h-[200px] rounded-[28px]" />
+          <div className="grid grid-cols-2 gap-2.5">
+            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[92px] rounded-[22px]" />)}
+          </div>
+        </div>
       ) : (
-        <>
+        <div className="stagger">
           <Section>
-            <Card className="p-5">
+            <div className="hero rounded-[28px] p-5">
               <div className="flex items-center gap-5">
-                <ScoreRing score={data.summary.score} caption="average" />
+                <ScoreRing score={data.summary.score} caption="average" onDark />
                 <div className="flex-1 space-y-2">
                   <Delta now={data.summary.score} before={data.previous.score} />
-                  <p className="text-[13px] text-ink2">
+                  <p className="text-[13px] text-white/55">
                     Logged on {data.summary.daysLogged} of {days} days
                   </p>
                 </div>
               </div>
-              <div className="mt-5">
-                <ScoreBars items={COMPONENT_META.map((c) => ({ label: c.label, emoji: c.emoji, value: data.summary.components[c.key] }))} />
-              </div>
+            </div>
+            <Card className="mt-3 p-4">
+              <ScoreBars items={COMPONENT_META.map((c) => ({ label: c.label, emoji: c.emoji, value: data.summary.components[c.key] }))} />
             </Card>
           </Section>
 
@@ -92,6 +97,52 @@ export function InsightsView({ fetchSummary }: { fetchSummary: (days: number) =>
                 label="Cigarettes"
                 value={`${data.summary.totals.cigarettes}`}
                 sub={`${data.summary.smokingDays} days · prev ${data.previous.totals.cigarettes}`}
+              />
+            </div>
+          </Section>
+
+          <Section
+            title="Body & energy"
+            footer={
+              data.body.bmrKcal == null
+                ? "Add age, gender, height and weight in Profile to estimate calories burned."
+                : "Estimates: resting burn (Mifflin-St Jeor) × 1.2 + workouts / iPhone active energy. 7,700 kcal ≈ 1 kg."
+            }
+          >
+            <div className="grid grid-cols-2 gap-2.5">
+              <Tile
+                emoji="🔥"
+                label="Daily burn"
+                value={data.body.maintenanceKcal?.toLocaleString("en-IN") ?? "–"}
+                sub={data.body.bmrKcal ? `resting ${data.body.bmrKcal.toLocaleString("en-IN")} kcal` : "needs profile"}
+              />
+              <Tile
+                emoji="⚖️"
+                label="Energy balance"
+                value={data.body.energyBalance == null ? "–" : `${data.body.energyBalance > 0 ? "+" : ""}${data.body.energyBalance}`}
+                sub={
+                  data.body.projectedKgPerWeek == null
+                    ? "log food on 3+ days"
+                    : `kcal/day · ≈${data.body.projectedKgPerWeek > 0 ? "+" : ""}${data.body.projectedKgPerWeek} kg/week`
+                }
+              />
+              <Tile
+                emoji="🥚"
+                label="Avg protein"
+                value={data.summary.averages.protein != null ? `${data.summary.averages.protein} g` : "–"}
+                sub={data.goals.proteinG ? `target ≈${data.goals.proteinG} g` : "add weight in Profile"}
+              />
+              <Tile
+                emoji="🧍"
+                label="Weight"
+                value={data.body.weightKg != null ? `${data.body.weightKg} kg` : "–"}
+                sub={
+                  data.body.weightChangeKg != null
+                    ? `${data.body.weightChangeKg > 0 ? "+" : ""}${data.body.weightChangeKg} kg this period`
+                    : data.body.bmi != null
+                      ? `BMI ${data.body.bmi}`
+                      : "log it in check-in"
+                }
               />
             </div>
           </Section>
@@ -123,7 +174,7 @@ export function InsightsView({ fetchSummary }: { fetchSummary: (days: number) =>
               ))}
             </div>
           </Section>
-        </>
+        </div>
       )}
     </div>
   );
@@ -183,27 +234,28 @@ function Trend({ data, metric, table }: { data: Summary; metric: MetricKey; tabl
 }
 
 function Delta({ now, before }: { now: number | null; before: number | null }) {
-  if (now == null) return <p className="text-[15px] text-ink2">No data in this period yet.</p>;
-  if (before == null) return <p className="text-[15px] text-ink2">No earlier data to compare with.</p>;
+  if (now == null) return <p className="text-[15px] text-white/70">No data in this period yet.</p>;
+  if (before == null) return <p className="text-[15px] text-white/70">No earlier data to compare with.</p>;
   const d = now - before;
   return (
-    <p className="text-[15px]">
-      <span className={cx("font-semibold", d > 0 ? "text-good-ink" : d < 0 ? "text-crit-ink" : "text-ink2")}>
-        {d > 0 ? "▲" : d < 0 ? "▼" : "●"} {d > 0 ? "+" : ""}
-        {d} points
-      </span>{" "}
-      <span className="text-ink2">vs previous period ({before})</span>
-    </p>
+    <div>
+      <p className={cx("num text-[26px] font-bold leading-tight", d > 0 ? "text-[#6ee7a0]" : d < 0 ? "text-[#ff8a80]" : "text-white")}>
+        <span className="mr-1 text-[15px]">{d > 0 ? "▲" : d < 0 ? "▼" : "●"}</span>
+        {d > 0 ? "+" : ""}
+        {d} pts
+      </p>
+      <p className="text-[13px] text-white/60">vs previous period ({before})</p>
+    </div>
   );
 }
 
 function Tile({ emoji, label, value, sub }: { emoji: string; label: string; value: string; sub: string }) {
   return (
-    <Card className="p-3.5">
-      <div className="text-[13px] text-ink2">
-        {emoji} {label}
+    <Card className="p-4">
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.07em] text-ink2">
+        <span className="text-[14px] normal-case">{emoji}</span> {label}
       </div>
-      <div className="mt-1 text-[24px] font-bold tabular-nums leading-tight">{value}</div>
+      <div className="num mt-1.5 text-[26px] font-bold leading-tight">{value}</div>
       <div className="mt-0.5 text-[12px] leading-snug text-ink2">{sub}</div>
     </Card>
   );

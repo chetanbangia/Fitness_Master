@@ -1,4 +1,23 @@
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+const CONFIGURED_API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+
+/**
+ * The API address. When the API runs on this computer (localhost) but the app was opened from another
+ * device on the same Wi-Fi (e.g. http://192.168.1.5:3000 on an iPhone), talk to the API at that same address.
+ */
+export const API_URL = (() => {
+  if (typeof window === "undefined") return CONFIGURED_API_URL;
+  try {
+    const u = new URL(CONFIGURED_API_URL);
+    const here = window.location.hostname;
+    if ((u.hostname === "localhost" || u.hostname === "127.0.0.1") && here !== "localhost" && here !== "127.0.0.1") {
+      u.hostname = here;
+      return u.toString().replace(/\/$/, "");
+    }
+  } catch {
+    /* keep the configured URL */
+  }
+  return CONFIGURED_API_URL;
+})();
 
 const TOKEN_KEY = "ht_token";
 
@@ -33,7 +52,11 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   if (!res.ok) {
     if (res.status === 401 && token) {
       tokenStore.clear();
-      if (typeof window !== "undefined" && !location.pathname.startsWith("/login")) location.href = "/login";
+      if (typeof window !== "undefined") {
+        // Admin pages have their own sign-in screen at /admin
+        const dest = location.pathname.startsWith("/admin") ? "/admin" : "/login";
+        if (!location.pathname.startsWith(dest)) location.href = dest;
+      }
     }
     throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
   }
@@ -53,6 +76,9 @@ export interface User {
   createdAt: string;
   lastLoginAt: string | null;
   lastSyncAt: string | null;
+  avatarUrl: string | null;
+  hasPassword: boolean;
+  hasGoogle: boolean;
 }
 
 export interface Profile {
@@ -65,6 +91,7 @@ export interface Profile {
   stepGoal: number;
   waterGoalMl: number;
   sleepGoalHours: number;
+  moveGoalKcal: number;
   shareWithAdmin: boolean;
 }
 
@@ -90,7 +117,7 @@ export interface FoodLog { id: string; meal: string; name: string; quantity: num
 export interface DrinkLog { id: string; type: string; quantityMl: number }
 export interface AlcoholLog { id: string; drinkType: string; pegs: number; pegMl: number; abv: number; standardDrinks: number }
 export interface SmokingLog { id: string; type: string; count: number }
-export interface ExerciseLog { id: string; name: string; durationMin: number; intensity: string; caloriesBurned: number; notes: string | null }
+export interface ExerciseLog { id: string; name: string; durationMin: number; intensity: string; caloriesBurned: number; notes: string | null; source: "manual" | "apple" }
 export interface OtherActivity { id: string; name: string; durationMin: number | null; notes: string | null }
 export interface Checkin { sleepHours: number | null; mood: number | null; stress: number | null; weightKg: number | null; notes: string | null }
 
@@ -135,7 +162,16 @@ export interface Insight {
 
 export interface Summary {
   range: { from: string; to: string; days: number };
-  goals: { calorieGoal: number; stepGoal: number; waterGoalMl: number; sleepGoalHours: number };
+  goals: { calorieGoal: number; stepGoal: number; waterGoalMl: number; sleepGoalHours: number; proteinG: number | null };
+  body: {
+    weightKg: number | null;
+    bmi: number | null;
+    bmrKcal: number | null;
+    maintenanceKcal: number | null;
+    energyBalance: number | null;
+    projectedKgPerWeek: number | null;
+    weightChangeKg: number | null;
+  };
   days: DayStats[];
   summary: {
     score: number | null;
@@ -145,6 +181,7 @@ export interface Summary {
     perWeek: { standardDrinks: number; cigarettes: number; exerciseMin: number };
     averages: {
       calories: number | null;
+      protein: number | null;
       waterMl: number | null;
       steps: number | null;
       sleepHours: number | null;
@@ -152,6 +189,8 @@ export interface Summary {
       stress: number | null;
     };
     drinkingDays: number;
+    heavyDrinkingDays: number;
+    streak: number;
     smokingDays: number;
     activeDays: number;
   };
