@@ -156,6 +156,6 @@ Rules live in `backend/src/analysis.ts` and are easy to tweak.
 | `POST /logs/{food,drink,alcohol,smoking,exercise,other}`, `DELETE /logs/:type/:id` | logging |
 | `PUT /logs/checkin`, `GET /logs/day?date=` | daily check-in, one day's entries |
 | `GET /analysis/summary?days=1\|7\|14\|30\|90&end=YYYY-MM-DD` | scores, trends, insights |
-| `POST /health/sync` (header `X-API-Key`) | Apple Health data from the Shortcut |
+| `GET/POST /health/sync/:key` (or `POST /health/sync` with header `X-API-Key`) | Apple Health data from the iPhone |
 | `GET/POST/PATCH/DELETE /catalog/foods…`, `/catalog/exercises…` | master lists (edit = admin) |
 | `/admin/stats`, `/admin/users…`, `/admin/invites…` | admin panel |

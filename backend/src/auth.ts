@@ -64,12 +64,16 @@ export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
   next();
 }
 
-/** For the iPhone Shortcut: authenticates with the user's personal API key. */
+/**
+ * For the iPhone: authenticates with the user's personal API key, sent as an X-API-Key header,
+ * a Bearer token, or inside the personal sync link itself (/health/sync/<key>) so no headers are needed.
+ */
 export async function requireApiKey(req: Request, _res: Response, next: NextFunction) {
   try {
     const key =
       (req.headers["x-api-key"] as string | undefined) ??
-      (req.headers.authorization?.startsWith("Bearer ht_") ? req.headers.authorization.slice(7) : undefined);
+      (req.headers.authorization?.startsWith("Bearer ht_") ? req.headers.authorization.slice(7) : undefined) ??
+      (typeof req.params?.key === "string" ? req.params.key : undefined);
     if (!key) throw new HttpError(401, "Missing API key");
     const user = await prisma.user.findUnique({ where: { apiKey: key.trim() } });
     if (!user || !user.active) throw new HttpError(401, "Invalid API key");

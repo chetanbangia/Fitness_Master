@@ -8,6 +8,7 @@ import { healthRouter } from "./routes/health.js";
 import { catalogRouter } from "./routes/catalog.js";
 import { adminRouter } from "./routes/admin.js";
 
+const isProduction = process.env.NODE_ENV === "production" || !!process.env.RENDER;
 const app = express();
 app.set("trust proxy", 1); // Render sits behind a proxy (needed for rate limiting)
 
@@ -16,6 +17,10 @@ app.use(
     origin(origin, cb) {
       // Allow non-browser clients (iOS Shortcuts, curl) which send no Origin
       if (!origin || config.corsOrigins.includes(origin) || config.corsOrigins.includes("*")) return cb(null, true);
+      // Local development: allow opening the app from a phone on the same Wi-Fi (http://192.168.x.x:3000)
+      if (!isProduction && /^http:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/.test(origin)) {
+        return cb(null, true);
+      }
       // Vercel preview deployments
       if (config.corsOrigins.some((o) => o.endsWith(".vercel.app")) && /\.vercel\.app$/.test(new URL(origin).hostname)) {
         return cb(null, true);

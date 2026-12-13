@@ -1,4 +1,23 @@
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+const CONFIGURED_API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+
+/**
+ * The API address. When the API runs on this computer (localhost) but the app was opened from another
+ * device on the same Wi-Fi (e.g. http://192.168.1.5:3000 on an iPhone), talk to the API at that same address.
+ */
+export const API_URL = (() => {
+  if (typeof window === "undefined") return CONFIGURED_API_URL;
+  try {
+    const u = new URL(CONFIGURED_API_URL);
+    const here = window.location.hostname;
+    if ((u.hostname === "localhost" || u.hostname === "127.0.0.1") && here !== "localhost" && here !== "127.0.0.1") {
+      u.hostname = here;
+      return u.toString().replace(/\/$/, "");
+    }
+  } catch {
+    /* keep the configured URL */
+  }
+  return CONFIGURED_API_URL;
+})();
 
 const TOKEN_KEY = "ht_token";
 
