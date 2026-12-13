@@ -4,19 +4,30 @@ import Link from "next/link";
 
 export function AuthScreen({ title, subtitle, children, footer }: { title: string; subtitle: string; children: React.ReactNode; footer: React.ReactNode }) {
   return (
-    <main className="pt-safe pb-safe mx-auto flex min-h-dvh max-w-md flex-col px-6">
-      <div className="flex flex-1 flex-col justify-center py-10">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-[22px] bg-gradient-to-br from-[#34c759] to-[#007aff] shadow-lg">
-            <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 12h4l3-8 4 16 3-8h4" />
-            </svg>
+    <main className="relative min-h-dvh overflow-hidden">
+      {/* Ambient colour behind the form */}
+      <div aria-hidden className="pointer-events-none absolute inset-0">
+        <div className="absolute -top-32 -left-24 h-80 w-80 rounded-full bg-[#34c759]/30 blur-[90px]" />
+        <div className="absolute -top-20 -right-28 h-96 w-96 rounded-full bg-[#007aff]/30 blur-[100px]" />
+        <div className="absolute bottom-0 left-1/3 h-72 w-72 rounded-full bg-[#5e5ce6]/15 blur-[100px]" />
+      </div>
+      <div className="pt-safe pb-safe relative mx-auto flex min-h-dvh max-w-md flex-col px-6">
+        <div className="stagger flex flex-1 flex-col justify-center py-10">
+          <div className="mb-8 flex flex-col items-center text-center">
+            <div className="relative mb-5">
+              <div className="absolute inset-0 rounded-[26px] bg-gradient-to-br from-[#34c759] to-[#007aff] opacity-60 blur-xl" />
+              <div className="relative flex h-[84px] w-[84px] items-center justify-center rounded-[24px] bg-gradient-to-br from-[#34c759] to-[#007aff] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
+                <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 12h4l3-8 4 16 3-8h4" />
+                </svg>
+              </div>
+            </div>
+            <h1 className="text-[30px] font-extrabold tracking-[-0.03em]">{title}</h1>
+            <p className="mt-1.5 max-w-xs text-[15px] leading-snug text-ink2">{subtitle}</p>
           </div>
-          <h1 className="text-[28px] font-bold tracking-tight">{title}</h1>
-          <p className="mt-1 text-[15px] text-ink2">{subtitle}</p>
+          {children ? <div className="glass rounded-[28px] p-5 shadow-[var(--shadow-float)] ring-1 ring-edge">{children}</div> : null}
+          <div className="mt-6 text-center text-[15px] text-ink2">{footer}</div>
         </div>
-        {children}
-        <div className="mt-6 text-center text-[15px] text-ink2">{footer}</div>
       </div>
     </main>
   );

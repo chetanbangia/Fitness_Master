@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { cx } from "./ui";
 
 export function scoreStatus(score: number | null) {
@@ -10,42 +10,142 @@ export function scoreStatus(score: number | null) {
   return { label: "Needs work", color: "var(--crit)", ink: "text-crit-ink", icon: "▼" };
 }
 
-/** Hero score ring. Status color is always paired with an icon + text label. */
-export function ScoreRing({ score, size = 132, caption }: { score: number | null; size?: number; caption?: string }) {
-  const stroke = size * 0.1;
+const RING_GRADIENT: Record<string, [string, string]> = {
+  good: ["#a6f36b", "#22c55e"],
+  warn: ["#ffd60a", "#ff9f0a"],
+  crit: ["#ff8a80", "#ff2d55"],
+  none: ["#8e8e93", "#8e8e93"],
+};
+
+/** Counts from 0 up to the value when it appears or changes (eased, ~0.9 s). */
+export function useCountUp(target: number | null, ms = 900) {
+  const [v, setV] = useState(target ?? 0);
+  useEffect(() => {
+    if (target == null) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setV(target);
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - t0) / ms);
+      setV(Math.round(target * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  return target == null ? null : v;
+}
+
+/** One progress ring (stroke draws in on mount). */
+function Ring({ size, stroke, pct, from, to, track, id }: { size: number; stroke: number; pct: number; from: string; to: string; track: string; id: string }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  const pct = score == null ? 0 : Math.max(0, Math.min(100, score)) / 100;
+  return (
+    <svg width={size} height={size} className="absolute inset-0 m-auto -rotate-90 overflow-visible" style={{ filter: pct > 0 ? `drop-shadow(0 0 10px ${to}55)` : undefined }}>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={from} />
+          <stop offset="100%" stopColor={to} />
+        </linearGradient>
+      </defs>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={stroke} />
+      {pct > 0 && (
+        <circle
+          className="ring-draw"
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={`url(#${id})`}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - Math.min(1, pct))}
+          style={{ ["--ring-c" as string]: c, transition: "stroke-dashoffset 0.8s cubic-bezier(0.22,1,0.36,1)" }}
+        />
+      )}
+    </svg>
+  );
+}
+
+/** Hero score ring. Status color is always paired with an icon + text label. */
+export function ScoreRing({ score, size = 132, caption, onDark }: { score: number | null; size?: number; caption?: string; onDark?: boolean }) {
+  const id = useId();
   const st = scoreStatus(score);
+  const shown = useCountUp(score);
+  const tone = score == null ? "none" : score >= 75 ? "good" : score >= 50 ? "warn" : "crit";
+  const [from, to] = RING_GRADIENT[tone];
   return (
     <div className="flex flex-col items-center">
       <div className="relative" style={{ width: size, height: size }}>
-        <svg width={size} height={size} className="-rotate-90">
-          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--fill)" strokeWidth={stroke} />
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            fill="none"
-            stroke={st.color}
-            strokeWidth={stroke}
-            strokeLinecap="round"
-            strokeDasharray={c}
-            strokeDashoffset={c * (1 - pct)}
-            style={{ transition: "stroke-dashoffset 0.6s ease" }}
-          />
-        </svg>
+        <Ring id={id} size={size} stroke={size * 0.095} pct={(score ?? 0) / 100} from={from} to={to} track={onDark ? "rgba(255,255,255,0.1)" : "var(--fill)"} />
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="font-bold tabular-nums leading-none" style={{ fontSize: size * 0.3 }}>
-            {score ?? "–"}
+          <span className="num font-bold leading-none" style={{ fontSize: size * 0.32 }}>
+            {shown ?? "–"}
           </span>
-          {caption && <span className="mt-1 text-[12px] text-ink2">{caption}</span>}
+          {caption && <span className={cx("mt-1.5 text-[10px] font-semibold uppercase tracking-[0.1em]", onDark ? "text-white/55" : "text-ink2")}>{caption}</span>}
         </div>
       </div>
-      <span className={cx("mt-2 text-[15px] font-semibold", st.ink)}>
-        <span aria-hidden className="mr-1 text-[11px]">{st.icon}</span>
+      <span
+        className={cx(
+          "mt-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-semibold",
+          onDark ? "bg-white/10 text-white" : cx("bg-fill", st.ink),
+        )}
+      >
+        <span aria-hidden className="text-[10px]" style={{ color: to }}>
+          {st.icon}
+        </span>
         {st.label}
       </span>
+    </div>
+  );
+}
+
+export interface ActivityRing {
+  label: string;
+  value: number | null;
+  goal: number;
+  format: (v: number) => string;
+  colors: [string, string];
+}
+
+/**
+ * Concentric progress rings (Move outside, Steps inside), like Apple Fitness.
+ * Each ring has a labelled legend with value / goal, so colour is never the only cue.
+ */
+export function ActivityRings({ rings, size = 128 }: { rings: ActivityRing[]; size?: number }) {
+  const id = useId();
+  const stroke = size * 0.13;
+  const gap = 3;
+  return (
+    <div className="flex items-center gap-5">
+      <div className="relative shrink-0 rounded-full bg-[#0b0d12] p-1.5" style={{ width: size + 12, height: size + 12 }}>
+        <div className="relative h-full w-full">
+          {rings.map((r, i) => {
+            const s = size - i * 2 * (stroke + gap);
+            const track = r.colors[1] + "33";
+            return <Ring key={r.label} id={`${id}-${i}`} size={s} stroke={stroke} pct={(r.value ?? 0) / r.goal} from={r.colors[0]} to={r.colors[1]} track={track} />;
+          })}
+        </div>
+      </div>
+      <div className="min-w-0 flex-1 space-y-3">
+        {rings.map((r) => (
+          <div key={r.label}>
+            <div className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-ink2">
+              <span className="h-2 w-2 rounded-full" style={{ background: r.colors[1] }} />
+              {r.label}
+            </div>
+            <div className="num mt-0.5 text-[22px] font-bold leading-tight">
+              {r.value != null ? r.format(r.value) : "–"}
+              <span className="text-[15px] font-semibold text-ink2"> / {r.format(r.goal)}</span>
+              {r.value != null && r.value >= r.goal && <span className="ml-1.5 text-[14px] text-good-ink">✓</span>}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

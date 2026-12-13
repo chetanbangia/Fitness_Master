@@ -145,25 +145,30 @@ function TabBar() {
     { href: "/profile", label: "Profile", icon: icons.profile },
   ];
 
+  // Floating glass capsule, like the newest iOS tab bars
   return (
-      <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-sep/60 bg-card/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-xl">
-          {tabs.map((t) => {
-            const active = t.href === "/" ? path === "/" : path.startsWith(t.href);
-            return (
-              <Link
-                key={t.href}
-                href={t.href}
-                className={cx("flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5", active ? "text-accent" : "text-ink2")}
-              >
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  {t.icon}
-                </svg>
-                <span className="text-[10px] font-medium">{t.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+    <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-6" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
+      <div className="glass pointer-events-auto mx-auto flex max-w-sm rounded-full p-1.5 shadow-[var(--shadow-float)] ring-1 ring-edge">
+        {tabs.map((t) => {
+          const active = t.href === "/" ? path === "/" : path.startsWith(t.href);
+          return (
+            <Link
+              key={t.href}
+              href={t.href}
+              aria-current={active ? "page" : undefined}
+              className={cx(
+                "flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 transition-all duration-300",
+                active ? "bg-accent/12 text-accent" : "text-ink2 active:scale-95",
+              )}
+            >
+              <svg width="24" height="24" viewBox="0 0 24 24" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.18 : 0} stroke="currentColor" strokeWidth={active ? 2.1 : 1.8} strokeLinecap="round" strokeLinejoin="round">
+                {t.icon}
+              </svg>
+              <span className={cx("text-[10px]", active ? "font-bold" : "font-medium")}>{t.label}</span>
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
   );
 }

@@ -10,10 +10,10 @@ export function cx(...c: (string | false | null | undefined)[]) {
 
 export function LargeTitle({ title, subtitle, right }: { title: string; subtitle?: string; right?: React.ReactNode }) {
   return (
-    <div className="flex items-end justify-between px-5 pt-4 pb-3">
+    <div className="animate-rise flex items-end justify-between px-5 pt-5 pb-4">
       <div className="min-w-0">
-        {subtitle && <p className="text-[13px] font-semibold uppercase tracking-wide text-ink2">{subtitle}</p>}
-        <h1 className="truncate text-[34px] font-bold leading-tight tracking-tight">{title}</h1>
+        {subtitle && <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink2">{subtitle}</p>}
+        <h1 className="truncate text-[34px] font-extrabold leading-tight tracking-[-0.03em]">{title}</h1>
       </div>
       {right}
     </div>
@@ -23,16 +23,16 @@ export function LargeTitle({ title, subtitle, right }: { title: string; subtitle
 export function Section({ title, footer, children, className }: { title?: string; footer?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <section className={cx("px-4 pb-6", className)}>
-      {title && <h2 className="px-4 pb-2 text-[13px] font-medium uppercase tracking-wide text-ink2">{title}</h2>}
+      {title && <h2 className="px-1 pb-2.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-ink2">{title}</h2>}
       {children}
-      {footer && <p className="px-4 pt-2 text-[13px] text-ink2">{footer}</p>}
+      {footer && <p className="px-1 pt-2.5 text-[13px] leading-snug text-ink2">{footer}</p>}
     </section>
   );
 }
 
 export function Card({ children, className, onClick }: { children: React.ReactNode; className?: string; onClick?: () => void }) {
   return (
-    <div onClick={onClick} className={cx("rounded-2xl bg-card", onClick && "pressable cursor-pointer", className)}>
+    <div onClick={onClick} className={cx("surface rounded-[22px]", onClick && "pressable cursor-pointer", className)}>
       {children}
     </div>
   );
@@ -40,7 +40,7 @@ export function Card({ children, className, onClick }: { children: React.ReactNo
 
 /** iOS grouped list: rows separated by inset hairlines. */
 export function List({ children }: { children: React.ReactNode }) {
-  return <div className="overflow-hidden rounded-2xl bg-card [&>*+*]:border-t [&>*+*]:border-sep/70">{children}</div>;
+  return <div className="surface overflow-hidden rounded-[22px] [&>*+*]:border-t [&>*+*]:border-sep/50">{children}</div>;
 }
 
 export function Row({
@@ -66,7 +66,7 @@ export function Row({
   return (
     <Tag
       onClick={onClick}
-      className={cx("flex min-h-[48px] w-full items-center gap-3 px-4 py-2.5 text-left", onClick && "active:bg-fill")}
+      className={cx("flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors", onClick && "active:bg-fill/70")}
     >
       {icon}
       <div className="min-w-0 flex-1">
@@ -82,7 +82,7 @@ export function Row({
 
 export function IconBadge({ emoji, color }: { emoji: string; color: string }) {
   return (
-    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[17px]" style={{ background: color }}>
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[18px]" style={{ background: color }}>
       {emoji}
     </span>
   );
@@ -102,10 +102,11 @@ export function Button({
       {...props}
       disabled={props.disabled || loading}
       className={cx(
-        "pressable flex h-[50px] items-center justify-center rounded-xl px-5 text-[17px] font-semibold disabled:opacity-50",
-        variant === "primary" && "bg-accent text-white",
-        variant === "secondary" && "bg-fill text-accent",
-        variant === "danger" && "bg-fill text-crit-ink",
+        "pressable flex h-[52px] items-center justify-center rounded-[16px] px-5 text-[17px] font-semibold tracking-[-0.01em] disabled:opacity-50",
+        variant === "primary" &&
+          "bg-[linear-gradient(180deg,color-mix(in_srgb,var(--accent)_88%,white),var(--accent))] text-white shadow-[0_8px_20px_-6px_color-mix(in_srgb,var(--accent)_60%,transparent),inset_0_1px_0_rgba(255,255,255,0.25)]",
+        variant === "secondary" && "surface text-accent",
+        variant === "danger" && "surface text-crit-ink",
         variant === "plain" && "h-auto px-0 font-normal text-accent",
         className,
       )}
@@ -124,6 +125,11 @@ export function Spinner({ light }: { light?: boolean }) {
       )}
     />
   );
+}
+
+/** Shimmering placeholder in the shape of the content that's loading. */
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={cx("skeleton", className)} />;
 }
 
 export function FullScreenSpinner() {
@@ -157,7 +163,7 @@ export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
     <input
       {...props}
       className={cx(
-        "h-[50px] w-full rounded-xl bg-fill px-4 text-[17px] outline-none placeholder:text-ink2/70 focus:ring-2 focus:ring-accent/40",
+        "h-[52px] w-full rounded-[16px] bg-fill/80 px-4 text-[17px] outline-none ring-1 ring-edge transition-shadow placeholder:text-ink2/70 focus:bg-card focus:ring-2 focus:ring-accent/50",
         props.className,
       )}
     />
@@ -176,14 +182,14 @@ export function Segmented<T extends string | number>({
   className?: string;
 }) {
   return (
-    <div className={cx("flex rounded-[9px] bg-fill p-[2px]", className)}>
+    <div className={cx("flex rounded-[12px] bg-fill/90 p-[3px]", className)}>
       {options.map((o) => (
         <button type="button"
           key={String(o.value)}
           onClick={() => onChange(o.value)}
           className={cx(
-            "flex-1 rounded-[7px] px-2 py-1.5 text-[13px] font-semibold transition-all",
-            o.value === value ? "bg-card shadow-sm" : "text-ink2",
+            "flex-1 rounded-[9px] px-2 py-[7px] text-[13px] font-semibold transition-all duration-300",
+            o.value === value ? "bg-card text-ink shadow-[0_2px_8px_-2px_rgba(0,0,0,0.18)]" : "text-ink2",
           )}
         >
           {o.label}
@@ -239,8 +245,8 @@ export function Chips<T extends string>({
           key={o.value}
           onClick={() => onChange(o.value)}
           className={cx(
-            "pressable shrink-0 rounded-full px-4 py-2 text-[15px] font-medium",
-            o.value === value ? "bg-accent text-white" : "bg-fill",
+            "pressable shrink-0 rounded-full px-4 py-2 text-[15px] font-medium transition-colors",
+            o.value === value ? "bg-ink text-bg shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]" : "surface text-ink",
           )}
         >
           {o.label}
@@ -295,10 +301,10 @@ export function Sheet({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end">
-      <div className="animate-fade absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="animate-sheet relative flex max-h-[92dvh] flex-col rounded-t-[14px] bg-bg">
-        <div className="flex justify-center pt-2">
-          <div className="h-[5px] w-9 rounded-full bg-ink2/40" />
+      <div className="animate-fade absolute inset-0 bg-black/45 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="animate-sheet relative flex max-h-[92dvh] flex-col rounded-t-[28px] bg-bg shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.35)]">
+        <div className="flex justify-center pt-2.5">
+          <div className="h-[5px] w-10 rounded-full bg-ink2/30" />
         </div>
         <div className="flex items-center justify-between px-4 pt-2 pb-3">
           <button type="button" onClick={onClose} className="w-20 text-left text-[17px] text-accent">
@@ -333,11 +339,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         <div className="pt-safe pointer-events-none fixed inset-x-0 top-0 z-[60] flex justify-center px-4">
           <div
             className={cx(
-              "animate-fade mt-3 flex items-center gap-2 rounded-full px-4 py-2.5 text-[15px] font-medium shadow-lg backdrop-blur-xl",
-              toast.kind === "ok" ? "bg-card/95" : "bg-crit text-white",
+              "animate-rise mt-3 flex items-center gap-2.5 rounded-full py-2.5 pr-5 pl-2.5 text-[15px] font-semibold shadow-[var(--shadow-float)]",
+              toast.kind === "ok" ? "glass" : "bg-crit text-white",
             )}
           >
-            <span>{toast.kind === "ok" ? "✓" : "!"}</span>
+            <span className={cx("flex h-6 w-6 items-center justify-center rounded-full text-[13px] text-white", toast.kind === "ok" ? "bg-good" : "bg-white/25")}>
+              {toast.kind === "ok" ? "✓" : "!"}
+            </span>
             {toast.msg}
           </div>
         </div>
@@ -350,7 +358,7 @@ export const useToast = () => useContext(ToastContext);
 
 export function ErrorText({ children }: { children?: React.ReactNode }) {
   if (!children) return null;
-  return <p className="rounded-xl bg-crit/10 px-4 py-3 text-[15px] text-crit-ink">{children}</p>;
+  return <p className="animate-rise rounded-[16px] bg-crit/10 px-4 py-3 text-[15px] text-crit-ink ring-1 ring-crit/15">{children}</p>;
 }
 
 export function Empty({ emoji, title, text }: { emoji: string; title: string; text?: string }) {

@@ -57,7 +57,7 @@ export function LogSheet({
 
   const props = { save, busy, error };
   return (
-    <Sheet open={!!kind} onClose={onClose} title={meta ? `${meta.emoji} ${meta.label}` : ""}>
+    <Sheet open={!!kind} onClose={onClose} title={meta?.label ?? ""}>
       {kind === "food" && <FoodForm {...props} />}
       {kind === "drink" && <DrinkForm {...props} />}
       {kind === "alcohol" && <AlcoholForm {...props} />}

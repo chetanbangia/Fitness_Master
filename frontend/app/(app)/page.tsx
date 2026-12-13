@@ -6,9 +6,10 @@ import { api, type DayLog, type Summary } from "@/lib/api";
 import { dayTitle, shiftDay, timeAgo, today } from "@/lib/date";
 import { useAuth } from "@/lib/auth";
 import { COMPONENT_META } from "@/lib/meta";
-import { ScoreBars, ScoreRing } from "@/components/charts";
+import { ActivityRings, ScoreBars, ScoreRing, type ActivityRing } from "@/components/charts";
 import { KINDS, LogSheet, type LogKind } from "@/components/LogSheets";
-import { Card, cx, IconBadge, List, Row, Section, Spinner, useToast } from "@/components/ui";
+import { KindIcon } from "@/components/icons";
+import { Card, cx, List, Row, Section, useToast } from "@/components/ui";
 
 export default function TodayPage() {
   const { user, profile, refresh } = useAuth();
@@ -61,29 +62,36 @@ export default function TodayPage() {
   return (
     <div>
       {/* Header with day switcher */}
-      <div className="flex items-center justify-between px-5 pt-4">
+      <div className="animate-rise flex items-center justify-between px-5 pt-5">
         <div>
-          <p className="text-[13px] font-semibold uppercase tracking-wide text-ink2">
-            {isToday ? `Hi ${firstName} 👋` : new Date(date + "T00:00").toLocaleDateString("en-IN", { year: "numeric" })}
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink2">
+            {isToday ? `${greeting()}, ${firstName}` : new Date(date + "T00:00").toLocaleDateString("en-IN", { year: "numeric" })}
           </p>
-          <h1 className="text-[34px] font-bold leading-tight tracking-tight">{dayTitle(date)}</h1>
+          <h1 className="text-[34px] font-extrabold leading-tight tracking-[-0.03em]">{dayTitle(date)}</h1>
         </div>
-        <div className="flex gap-2">
+        <div className="surface flex items-center rounded-full p-1">
           <NavBtn onClick={() => setDate(shiftDay(date, -1))} label="Previous day">‹</NavBtn>
           <NavBtn onClick={() => setDate(shiftDay(date, 1))} label="Next day" disabled={isToday}>›</NavBtn>
         </div>
       </div>
 
+      <div className="stagger">
+
       {/* Score card */}
-      <Section className="pt-3">
-        <Card className="p-5">
+      <Section className="pt-4">
+        <div className="hero relative overflow-hidden rounded-[28px] p-5">
           {!ds ? (
-            <div className="flex h-[180px] items-center justify-center"><Spinner /></div>
+            <div className="flex h-[176px] items-center gap-5">
+              <div className="h-[132px] w-[132px] shrink-0 animate-pulse rounded-full bg-white/10" />
+              <div className="grid flex-1 grid-cols-2 gap-3">
+                {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-xl bg-white/10" />)}
+              </div>
+            </div>
           ) : (
             <>
               <div className="flex items-center gap-5">
-                <ScoreRing score={ds.score} caption="health score" />
-                <div className="grid flex-1 grid-cols-2 gap-x-3 gap-y-3">
+                <ScoreRing score={ds.score} caption="score" onDark />
+                <div className="grid flex-1 grid-cols-2 gap-x-3 gap-y-4">
                   <Mini label="Calories" value={ds.calories ? ds.calories.toLocaleString("en-IN") : "–"} sub={`of ${profile?.calorieGoal ?? 2000}`} />
                   <Mini label="Water" value={ds.waterMl ? `${(ds.waterMl / 1000).toFixed(1)} L` : "–"} sub={`of ${((profile?.waterGoalMl ?? 2500) / 1000).toFixed(1)} L`} />
                   <Mini label="Active" value={ds.exerciseMin ? `${ds.exerciseMin} min` : "–"} sub={ds.caloriesBurned ? `${ds.caloriesBurned} kcal` : "burned"} />
@@ -91,40 +99,40 @@ export default function TodayPage() {
                 </div>
               </div>
               {ds.hasData && (
-                <>
-                  <button onClick={() => setShowBreakdown(!showBreakdown)} className="mt-4 w-full text-center text-[15px] text-accent">
-                    {showBreakdown ? "Hide breakdown" : "Show score breakdown"}
-                  </button>
-                  {showBreakdown && (
-                    <div className="mt-4">
-                      <ScoreBars items={COMPONENT_META.map((c) => ({ label: c.label, emoji: c.emoji, value: ds.components[c.key] }))} />
-                      <p className="mt-3 text-[12px] text-ink2">Areas with nothing logged are left out of the score.</p>
-                    </div>
-                  )}
-                </>
+                <button
+                  onClick={() => setShowBreakdown(!showBreakdown)}
+                  className="pressable mt-5 flex w-full items-center justify-center gap-1.5 rounded-full bg-white/10 py-2.5 text-[14px] font-semibold text-white/90"
+                >
+                  {showBreakdown ? "Hide breakdown" : "Score breakdown"}
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className={cx("transition-transform duration-300", showBreakdown && "rotate-180")} aria-hidden><path d="M6 9l6 6 6-6" /></svg>
+                </button>
               )}
             </>
           )}
-        </Card>
+        </div>
+        {ds?.hasData && showBreakdown && (
+          <Card className="animate-rise mt-3 p-4">
+            <ScoreBars items={COMPONENT_META.map((c) => ({ label: c.label, emoji: c.emoji, value: ds.components[c.key] }))} />
+            <p className="mt-3 text-[12px] text-ink2">Areas with nothing logged are left out of the score.</p>
+          </Card>
+        )}
       </Section>
 
       {/* Quick add */}
       <Section title="Log">
-        <div className="grid grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-4 gap-2">
           {KINDS.map((k) => (
-            <button key={k.kind} onClick={() => setSheet(k.kind)} className="pressable flex flex-col items-center gap-1.5 rounded-2xl bg-card py-3">
-              <span className="flex h-11 w-11 items-center justify-center rounded-full text-[22px]" style={{ background: k.color }}>
-                {k.emoji}
-              </span>
-              <span className="text-[12px] font-medium">{k.label}</span>
+            <button key={k.kind} onClick={() => setSheet(k.kind)} className="surface pressable flex flex-col items-center gap-2 rounded-[20px] pt-3.5 pb-3">
+              <KindIcon kind={k.kind} size={42} />
+              <span className="text-[12px] font-semibold tracking-[-0.01em]">{k.label}</span>
             </button>
           ))}
           <button
             onClick={() => quick("/logs/drink", { type: "water", quantityMl: 250 }, "+250 ml water")}
-            className="pressable flex flex-col items-center gap-1.5 rounded-2xl bg-accent py-3 text-white"
+            className="pressable flex flex-col items-center gap-2 rounded-[20px] bg-[linear-gradient(160deg,#4fb4ff,#0060df)] pt-3.5 pb-3 text-white shadow-[0_10px_24px_-10px_#0060df]"
           >
-            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/20 text-[15px] font-bold">+1</span>
-            <span className="text-[12px] font-medium">Glass water</span>
+            <span className="num flex h-[42px] w-[42px] items-center justify-center rounded-[13px] bg-white/20 text-[17px] font-bold ring-1 ring-white/25">+1</span>
+            <span className="text-[12px] font-semibold">Glass water</span>
           </button>
         </div>
       </Section>
@@ -135,8 +143,12 @@ export default function TodayPage() {
       ) : (
         user && !user.lastSyncAt && date === today() && (
           <Section>
-            <Link href="/connect" className="pressable flex items-center gap-3 rounded-2xl bg-card p-4">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff375f] to-[#ff9f0a] text-[22px]">❤️</span>
+            <Link href="/connect" className="surface pressable flex items-center gap-3.5 rounded-[22px] p-4">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-[linear-gradient(160deg,#ff6482,#ff2d55)] text-white shadow-[0_8px_18px_-8px_#ff2d55]">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.7 4.5c2.1 0 3.6 1.1 5.3 3 1.7-1.9 3.2-3 5.3-3 3.7 0 5.8 3.8 4.3 7.2C19.5 16.4 12 21 12 21z" />
+                </svg>
+              </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-[17px] font-semibold">Connect iPhone Fitness</span>
                 <span className="block text-[14px] text-ink2">Fill in steps, distance and Move calories automatically</span>
@@ -150,6 +162,8 @@ export default function TodayPage() {
       {/* Entries */}
       {!day ? null : <Entries day={day} onDelete={remove} onEditCheckin={() => setSheet("checkin")} />}
 
+      </div>
+
       <LogSheet kind={sheet} date={date} checkin={day?.checkin} onClose={() => setSheet(null)} onSaved={load} />
     </div>
   );
@@ -161,7 +175,7 @@ function NavBtn({ children, onClick, label, disabled }: { children: React.ReactN
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
-      className="pressable flex h-9 w-9 items-center justify-center rounded-full bg-card text-[24px] leading-none text-accent disabled:opacity-30"
+      className="pressable flex h-9 w-9 items-center justify-center rounded-full text-[24px] leading-none text-accent transition-colors active:bg-fill disabled:opacity-25"
     >
       {children}
     </button>
@@ -171,14 +185,17 @@ function NavBtn({ children, onClick, label, disabled }: { children: React.ReactN
 function Mini({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
     <div>
-      <div className="text-[12px] text-ink2">{label}</div>
-      <div className="text-[19px] font-semibold tabular-nums leading-tight">{value}</div>
-      <div className="text-[11px] text-ink2">{sub}</div>
+      <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/55">{label}</div>
+      <div className="num mt-0.5 text-[21px] font-bold leading-tight text-white">{value}</div>
+      <div className="text-[11px] text-white/50">{sub}</div>
     </div>
   );
 }
 
-const DRINK_EMOJI: Record<string, string> = { water: "💧", tea: "🍵", coffee: "☕", milk: "🥛", juice: "🧃", soft_drink: "🥤", other: "🥤" };
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+}
 const MOODS = ["😫", "😕", "😐", "🙂", "😄"];
 
 function Entries({
@@ -190,7 +207,6 @@ function Entries({
   onDelete: (type: string, id: string, label: string) => void;
   onEditCheckin: () => void;
 }) {
-  const color = (k: string) => KINDS.find((x) => x.kind === k)!.color;
   const total = day.food.length + day.drink.length + day.alcohol.length + day.smoking.length + day.exercise.length + day.other.length;
 
   if (total === 0 && !day.checkin) {
@@ -215,7 +231,7 @@ function Entries({
         <Section title="Check-in">
           <List>
             <Row
-              icon={<IconBadge emoji="😴" color={color("checkin")} />}
+              icon={<KindIcon kind="checkin" size={36} />}
               label={`${day.checkin.sleepHours ?? "–"} h sleep`}
               detail={[
                 day.checkin.mood ? `Mood ${MOODS[day.checkin.mood - 1]}` : null,
@@ -237,7 +253,7 @@ function Entries({
             {foodSorted.map((f) => (
               <Row
                 key={f.id}
-                icon={<IconBadge emoji="🍽️" color={color("food")} />}
+                icon={<KindIcon kind="food" size={36} />}
                 label={f.name}
                 detail={`${f.meal[0].toUpperCase() + f.meal.slice(1)} · ${f.quantity}× ${f.unit}`}
                 value={`${Math.round(f.calories)}`}
@@ -254,7 +270,7 @@ function Entries({
             {day.exercise.map((e) => (
               <Row
                 key={e.id}
-                icon={<IconBadge emoji="🏋️" color={color("exercise")} />}
+                icon={<KindIcon kind="exercise" size={36} />}
                 label={e.name}
                 detail={`${e.source === "apple" ? "Fitness app · " : ""}${e.durationMin} min · ${e.intensity}${e.notes ? ` · ${e.notes}` : ""}`}
                 value={`${e.caloriesBurned} kcal`}
@@ -271,7 +287,7 @@ function Entries({
             {day.drink.map((d) => (
               <Row
                 key={d.id}
-                icon={<IconBadge emoji={DRINK_EMOJI[d.type] ?? "🥤"} color={color("drink")} />}
+                icon={<KindIcon kind="drink" size={36} />}
                 label={d.type.replace("_", " ").replace(/^\w/, (c) => c.toUpperCase())}
                 value={`${d.quantityMl} ml`}
                 onClick={() => onDelete("drink", d.id, `${d.quantityMl} ml ${d.type}`)}
@@ -287,7 +303,7 @@ function Entries({
             {day.alcohol.map((a) => (
               <Row
                 key={a.id}
-                icon={<IconBadge emoji="🥃" color={color("alcohol")} />}
+                icon={<KindIcon kind="alcohol" size={36} />}
                 label={`${a.pegs} × ${a.pegMl} ml ${a.drinkType}`}
                 detail={`${a.abv}% ABV`}
                 value={`${a.standardDrinks.toFixed(1)} std`}
@@ -297,7 +313,7 @@ function Entries({
             {day.smoking.map((s) => (
               <Row
                 key={s.id}
-                icon={<IconBadge emoji="🚬" color={color("smoking")} />}
+                icon={<KindIcon kind="smoking" size={36} />}
                 label={`${s.count} ${s.type}${s.count > 1 ? "s" : ""}`}
                 onClick={() => onDelete("smoking", s.id, `${s.count} ${s.type}`)}
               />
@@ -312,7 +328,7 @@ function Entries({
             {day.other.map((o) => (
               <Row
                 key={o.id}
-                icon={<IconBadge emoji="✨" color={color("other")} />}
+                icon={<KindIcon kind="other" size={36} />}
                 label={o.name}
                 detail={[o.durationMin ? `${o.durationMin} min` : null, o.notes].filter(Boolean).join(" · ") || undefined}
                 onClick={() => onDelete("other", o.id, o.name)}
@@ -331,9 +347,9 @@ function FitnessCard({ day, moveGoal, stepGoal }: { day: DayLog; moveGoal: numbe
   const { user } = useAuth();
   const h = day.health;
   const workouts = day.exercise.filter((e) => e.source === "apple");
-  const bars: { label: string; value: number | undefined; goal?: number; fmt: (v: number) => string; color: string }[] = [
-    { label: "Move", value: h.active_energy_kcal, goal: moveGoal, fmt: (v) => `${Math.round(v)} kcal`, color: "#fa114f" },
-    { label: "Steps", value: h.steps, goal: stepGoal, fmt: (v) => Math.round(v).toLocaleString("en-IN"), color: "#0a84ff" },
+  const rings: ActivityRing[] = [
+    { label: "Move", value: h.active_energy_kcal ?? null, goal: moveGoal, format: (v) => `${Math.round(v)}`, colors: ["#ff6b8b", "#fa114f"] },
+    { label: "Steps", value: h.steps ?? null, goal: stepGoal, format: (v) => Math.round(v).toLocaleString("en-IN"), colors: ["#c6ff5e", "#7be01f"] },
   ];
   const extras: [string, string][] = [
     h.distance_km != null ? ["Distance", `${h.distance_km.toFixed(1)} km`] : null,
@@ -346,39 +362,18 @@ function FitnessCard({ day, moveGoal, stepGoal }: { day: DayLog; moveGoal: numbe
   return (
     <Section title="iPhone Fitness" footer={`Synced ${timeAgo(user?.lastSyncAt ?? null).toLowerCase()}`}>
       <Card className="p-4">
-        <div className="space-y-3">
-          {bars
-            .filter((b) => b.value != null)
-            .map((b) => {
-              const pct = b.goal ? Math.min(100, (b.value! / b.goal) * 100) : 0;
-              return (
-                <div key={b.label}>
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-[15px] font-semibold">{b.label}</span>
-                    <span className="text-[15px] tabular-nums">
-                      {b.fmt(b.value!)}
-                      <span className="text-ink2"> / {b.fmt(b.goal!)}</span>
-                      {b.value! >= b.goal! && <span className="ml-1 text-good-ink">✓</span>}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-fill">
-                    <div className="h-full rounded-full" style={{ width: `${pct}%`, background: b.color }} />
-                  </div>
-                </div>
-              );
-            })}
-        </div>
+        <ActivityRings rings={rings} />
         {extras.length > 0 && (
           <div className="mt-4 grid grid-cols-3 gap-2 text-center">
             {extras.map(([l, v]) => (
-              <div key={l} className="rounded-xl bg-fill py-2">
-                <div className="text-[16px] font-semibold tabular-nums">{v}</div>
-                <div className="text-[11px] text-ink2">{l}</div>
+              <div key={l} className="rounded-[14px] bg-fill/70 py-2.5">
+                <div className="num text-[17px] font-bold">{v}</div>
+                <div className="text-[11px] font-medium text-ink2">{l}</div>
               </div>
             ))}
           </div>
         )}
-        <Link href="/connect" className="mt-3 block text-[15px] text-accent">
+        <Link href="/connect" className="mt-3.5 block text-[15px] font-medium text-accent">
           Sync settings ›
         </Link>
       </Card>
