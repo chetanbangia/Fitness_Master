@@ -25,6 +25,14 @@
   --glow-b: rgba(0, 122, 255, 0.14);
   --hero-from: #0b1324;
   --hero-to: #18233d;
+
+  /* Liquid Glass (iOS 26): translucent material with a light-catching rim */
+  --glass-fill: rgba(255, 255, 255, 0.58);
+  --glass-rim: rgba(255, 255, 255, 0.9);
+  --glass-rim-low: rgba(255, 255, 255, 0.25);
+  --glass-shine: inset 0 1px 0.5px rgba(255, 255, 255, 0.85), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.35);
+  /* The day's mood: Today sets this from the health score, and the background glows with it */
+  --aura: #0a84ff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -47,6 +55,10 @@
     --glow-b: rgba(10, 132, 255, 0.14);
     --hero-from: #101a30;
     --hero-to: #0a0f1c;
+    --glass-fill: rgba(40, 40, 46, 0.5);
+    --glass-rim: rgba(255, 255, 255, 0.32);
+    --glass-rim-low: rgba(255, 255, 255, 0.06);
+    --glass-shine: inset 0 1px 0.5px rgba(255, 255, 255, 0.22), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.08);
   }
 }
 
@@ -86,17 +98,107 @@ body {
   letter-spacing: -0.011em;
 }
 
-/* Soft ambient light behind the top of every screen */
-body::before {
+/* Living background: soft colour fields that drift slowly. The main one follows the day's mood (--aura). */
+body::before,
+body::after {
   content: "";
   position: fixed;
-  inset: 0 0 auto 0;
-  height: 420px;
   pointer-events: none;
   z-index: -1;
-  background:
-    radial-gradient(60% 70% at 15% 0%, var(--glow-a), transparent 70%),
-    radial-gradient(55% 60% at 90% 5%, var(--glow-b), transparent 70%);
+  border-radius: 50%;
+  filter: blur(60px);
+  will-change: transform;
+}
+body::before {
+  top: -160px;
+  left: -120px;
+  width: 420px;
+  height: 420px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--aura) 38%, transparent), transparent 70%);
+  transition: background 1.2s ease;
+  animation: drift-a 26s ease-in-out infinite alternate;
+}
+body::after {
+  top: -80px;
+  right: -140px;
+  width: 380px;
+  height: 380px;
+  background: radial-gradient(circle, color-mix(in srgb, #bf5af2 22%, transparent), transparent 70%);
+  animation: drift-b 32s ease-in-out infinite alternate;
+}
+@media (prefers-color-scheme: dark) {
+  body::before {
+    background: radial-gradient(circle, color-mix(in srgb, var(--aura) 30%, transparent), transparent 70%);
+  }
+  body::after {
+    background: radial-gradient(circle, color-mix(in srgb, #5e5ce6 24%, transparent), transparent 70%);
+  }
+}
+@keyframes drift-a {
+  to {
+    transform: translate(90px, 60px) scale(1.15);
+  }
+}
+@keyframes drift-b {
+  to {
+    transform: translate(-70px, 110px) scale(0.9);
+  }
+}
+
+/*
+ * Liquid Glass: for controls and navigation that float over content (tab bar, buttons, sheets),
+ * like iOS 26. Content cards stay solid so text is always easy to read.
+ */
+.liquid {
+  position: relative;
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: blur(20px) saturate(190%);
+  backdrop-filter: blur(20px) saturate(190%);
+  box-shadow: var(--glass-shine), var(--shadow-float);
+}
+/* The rim: a hairline that catches light top-left and bottom-right */
+.liquid::before,
+.rim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(135deg, var(--glass-rim), var(--glass-rim-low) 35%, transparent 55%, var(--glass-rim-low) 75%, var(--glass-rim));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.rim {
+  position: relative;
+}
+/* Glass lights up under the finger */
+.liquid.pressable::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(80% 80% at 50% 0%, rgba(255, 255, 255, 0.55), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.liquid.pressable:active::after {
+  opacity: 0.6;
+}
+
+/* iOS 26 scroll edge: content softly blurs out under the status bar */
+.scroll-edge {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: calc(env(safe-area-inset-top) + 20px);
+  z-index: 30;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask: linear-gradient(#000 40%, transparent);
+  mask: linear-gradient(#000 40%, transparent);
 }
 
 /* Numbers: rounded, even-width digits (like Apple Fitness) */
@@ -184,13 +286,34 @@ textarea {
     stroke-dashoffset: var(--ring-c);
   }
 }
+@keyframes wave {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-wave {
+  animation: wave 3.2s linear infinite;
+}
+.animate-pop {
+  animation: pop 0.38s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
 @keyframes shimmer {
   to {
     background-position: -200% 0;
   }
 }
 .animate-sheet {
-  animation: sheet-up 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: sheet-up 0.5s cubic-bezier(0.32, 1.25, 0.6, 1);
 }
 .animate-rise {
   animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;

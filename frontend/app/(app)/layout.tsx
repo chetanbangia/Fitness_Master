@@ -8,6 +8,9 @@ import { Button, cx, ErrorText, FullScreenSpinner, TextInput } from "@/component
 import { AuthScreen } from "@/components/AuthScreen";
 import { needsOnboarding, Onboarding } from "@/components/Onboarding";
 import { api, tokenStore, type User } from "@/lib/api";
+import { KINDS } from "@/components/LogSheets";
+import { KindIcon } from "@/components/icons";
+import { requestQuickLog, type QuickLog } from "@/lib/quicklog";
 
 const icons = {
   today: (
@@ -63,6 +66,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   if (onboarding) return <Onboarding onDone={() => setOnboarding(false)} />;
   return (
     <div className="pt-safe pb-tabbar mx-auto min-h-dvh max-w-xl">
+      <div className="scroll-edge" aria-hidden />
       {children}
       <TabBar />
     </div>
@@ -137,38 +141,123 @@ function MemberOnAdmin() {
   );
 }
 
+/**
+ * iOS 26 tab bar: a floating Liquid Glass capsule whose highlight glides between tabs, plus a
+ * separate round glass "+" button that opens a quick-log menu from any screen.
+ */
 function TabBar() {
   const path = usePathname();
+  const router = useRouter();
+  const [menu, setMenu] = useState(false);
   const tabs = [
     { href: "/", label: "Today", icon: icons.today },
     { href: "/insights", label: "Insights", icon: icons.insights },
     { href: "/profile", label: "Profile", icon: icons.profile },
   ];
+  const activeIndex = tabs.findIndex((t) => (t.href === "/" ? path === "/" : path.startsWith(t.href)));
 
-  // Floating glass capsule, like the newest iOS tab bars
+  const pick = (kind: QuickLog) => {
+    setMenu(false);
+    if (path === "/") requestQuickLog(kind);
+    else router.push(`/?log=${kind}`);
+  };
+
   return (
-    <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-6" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
-      <div className="glass pointer-events-auto mx-auto flex max-w-sm rounded-full p-1.5 shadow-[var(--shadow-float)] ring-1 ring-edge">
-        {tabs.map((t) => {
-          const active = t.href === "/" ? path === "/" : path.startsWith(t.href);
-          return (
-            <Link
-              key={t.href}
-              href={t.href}
-              aria-current={active ? "page" : undefined}
-              className={cx(
-                "flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 transition-all duration-300",
-                active ? "bg-accent/12 text-accent" : "text-ink2 active:scale-95",
+    <>
+      {menu && (
+        <div className="animate-fade fixed inset-0 z-40 bg-black/25 backdrop-blur-[6px]" onClick={() => setMenu(false)} aria-hidden />
+      )}
+      <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
+        <div className="mx-auto max-w-md">
+          {menu && <QuickMenu onPick={pick} />}
+          <div className="flex items-end gap-2.5">
+            <div className="liquid pointer-events-auto relative flex flex-1 rounded-full p-1">
+              {/* The glass droplet that marks the current tab and glides to the next one */}
+              {activeIndex >= 0 && (
+                <span
+                  aria-hidden
+                  className="absolute top-1 bottom-1 left-1 rounded-full bg-[color-mix(in_srgb,var(--accent)_13%,transparent)] shadow-[var(--glass-shine)] transition-transform duration-500 ease-[cubic-bezier(0.32,1.3,0.6,1)]"
+                  style={{ width: `calc((100% - 8px) / ${tabs.length})`, transform: `translateX(${activeIndex * 100}%)` }}
+                />
               )}
+              {tabs.map((t, i) => {
+                const active = i === activeIndex;
+                return (
+                  <Link
+                    key={t.href}
+                    href={t.href}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setMenu(false)}
+                    className={cx(
+                      "relative z-10 flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 transition-colors duration-300",
+                      active ? "text-accent" : "text-ink active:scale-95",
+                    )}
+                  >
+                    <svg
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill={active ? "currentColor" : "none"}
+                      fillOpacity={active ? 0.2 : 0}
+                      stroke="currentColor"
+                      strokeWidth={active ? 2.1 : 1.8}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className={cx("transition-transform duration-300", active && "scale-110")}
+                    >
+                      {t.icon}
+                    </svg>
+                    <span className={cx("text-[10px]", active ? "font-bold" : "font-medium")}>{t.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setMenu(!menu)}
+              aria-label={menu ? "Close quick log" : "Quick log"}
+              aria-expanded={menu}
+              className="liquid pressable pointer-events-auto flex h-[60px] w-[60px] shrink-0 items-center justify-center rounded-full text-accent"
             >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.18 : 0} stroke="currentColor" strokeWidth={active ? 2.1 : 1.8} strokeLinecap="round" strokeLinejoin="round">
-                {t.icon}
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden className={cx("transition-transform duration-500 ease-[cubic-bezier(0.32,1.3,0.6,1)]", menu && "rotate-[135deg]")}>
+                <path d="M12 5v14M5 12h14" />
               </svg>
-              <span className={cx("text-[10px]", active ? "font-bold" : "font-medium")}>{t.label}</span>
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+            </button>
+          </div>
+        </div>
+      </nav>
+    </>
+  );
+}
+
+/** What the "+" button offers: every kind of log, plus a one-tap glass of water. */
+function QuickMenu({ onPick }: { onPick: (k: QuickLog) => void }) {
+  const items: { kind: QuickLog; label: string; icon: React.ReactNode }[] = [
+    ...KINDS.map((k) => ({ kind: k.kind as QuickLog, label: k.label, icon: <KindIcon kind={k.kind} size={46} /> })),
+    {
+      kind: "water",
+      label: "+1 Glass",
+      icon: (
+        <span className="num flex h-[46px] w-[46px] items-center justify-center rounded-[14px] bg-[linear-gradient(160deg,#4fb4ff,#0060df)] text-[16px] font-bold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.5)]">
+          +1
+        </span>
+      ),
+    },
+  ];
+  return (
+    <div className="liquid animate-pop pointer-events-auto mb-3 grid grid-cols-4 gap-y-3 rounded-[30px] px-2 py-4">
+      {items.map((it, i) => (
+        <button
+          key={it.kind}
+          type="button"
+          onClick={() => onPick(it.kind)}
+          className="animate-pop pressable flex flex-col items-center gap-1.5"
+          style={{ animationDelay: `${i * 25}ms` }}
+        >
+          {it.icon}
+          <span className="text-[12px] font-semibold">{it.label}</span>
+        </button>
+      ))}
+    </div>
   );
 }

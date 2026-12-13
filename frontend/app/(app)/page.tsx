@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api, type DayLog, type Summary } from "@/lib/api";
 import { dayTitle, shiftDay, timeAgo, today } from "@/lib/date";
@@ -9,7 +9,8 @@ import { COMPONENT_META } from "@/lib/meta";
 import { ActivityRings, ScoreBars, ScoreRing, type ActivityRing } from "@/components/charts";
 import { KINDS, LogSheet, type LogKind } from "@/components/LogSheets";
 import { KindIcon } from "@/components/icons";
-import { Card, cx, List, Row, Section, useToast } from "@/components/ui";
+import { Card, CompactTitle, cx, List, Row, Section, useToast } from "@/components/ui";
+import { QUICK_LOG_EVENT, type QuickLog } from "@/lib/quicklog";
 
 export default function TodayPage() {
   const { user, profile, refresh } = useAuth();
@@ -55,7 +56,37 @@ export default function TodayPage() {
     }
   };
 
+  // The tab bar's "+" menu: open the chosen log sheet (or add a glass of water)
+  const quickRef = useRef<(k: QuickLog) => void>(() => {});
+  useEffect(() => {
+    quickRef.current = (k) => {
+      if (k === "water") quick("/logs/drink", { type: "water", quantityMl: 250 }, "+250 ml water");
+      else setSheet(k);
+    };
+  });
+  useEffect(() => {
+    const onQuick = (e: Event) => quickRef.current((e as CustomEvent<QuickLog>).detail);
+    window.addEventListener(QUICK_LOG_EVENT, onQuick);
+    // Arrived from another tab with /?log=<kind>
+    const fromUrl = new URLSearchParams(window.location.search).get("log") as QuickLog | null;
+    if (fromUrl) {
+      window.history.replaceState(null, "", "/");
+      quickRef.current(fromUrl);
+    }
+    return () => window.removeEventListener(QUICK_LOG_EVENT, onQuick);
+  }, []);
+
   const ds = stats?.days[0];
+
+  // The app's background glows in the colour of the day: green for a good score, amber, or red
+  const aura = ds?.score == null ? null : ds.score >= 75 ? "#30d158" : ds.score >= 50 ? "#ff9f0a" : "#ff375f";
+  useEffect(() => {
+    if (!aura) return;
+    document.documentElement.style.setProperty("--aura", aura);
+    return () => {
+      document.documentElement.style.removeProperty("--aura");
+    };
+  }, [aura]);
   const isToday = date === today();
   const firstName = user?.name.split(" ")[0];
 
@@ -63,13 +94,15 @@ export default function TodayPage() {
     <div>
       {/* Header with day switcher */}
       <div className="animate-rise flex items-center justify-between px-5 pt-5">
+        <CompactTitle title={dayTitle(date)} />
         <div>
-          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink2">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-ink2">
+            {isToday && <TimeOfDayIcon />}
             {isToday ? `${greeting()}, ${firstName}` : new Date(date + "T00:00").toLocaleDateString("en-IN", { year: "numeric" })}
           </p>
           <h1 className="text-[34px] font-extrabold leading-tight tracking-[-0.03em]">{dayTitle(date)}</h1>
         </div>
-        <div className="surface flex items-center rounded-full p-1">
+        <div className="liquid flex items-center rounded-full p-1">
           <NavBtn onClick={() => setDate(shiftDay(date, -1))} label="Previous day">‹</NavBtn>
           <NavBtn onClick={() => setDate(shiftDay(date, 1))} label="Next day" disabled={isToday}>›</NavBtn>
         </div>
@@ -79,9 +112,11 @@ export default function TodayPage() {
 
       {/* Score card */}
       <Section className="pt-4">
-        <div className="hero relative overflow-hidden rounded-[28px] p-5">
+        <div className="hero rim relative overflow-hidden rounded-[30px] p-5">
+          {/* Mood light: the card glows in the colour of the day */}
+          <div aria-hidden className="pointer-events-none absolute -top-16 -right-10 h-56 w-56 rounded-full opacity-50 blur-3xl transition-colors duration-1000" style={{ background: aura ?? "#0a84ff" }} />
           {!ds ? (
-            <div className="flex h-[176px] items-center gap-5">
+            <div className="relative flex h-[176px] items-center gap-5">
               <div className="h-[132px] w-[132px] shrink-0 animate-pulse rounded-full bg-white/10" />
               <div className="grid flex-1 grid-cols-2 gap-3">
                 {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-xl bg-white/10" />)}
@@ -89,7 +124,7 @@ export default function TodayPage() {
             </div>
           ) : (
             <>
-              <div className="flex items-center gap-5">
+              <div className="relative flex items-center gap-5">
                 <ScoreRing score={ds.score} caption="score" onDark />
                 <div className="grid flex-1 grid-cols-2 gap-x-3 gap-y-4">
                   <Mini label="Calories" value={ds.calories ? ds.calories.toLocaleString("en-IN") : "–"} sub={`of ${profile?.calorieGoal ?? 2000}`} />
@@ -101,7 +136,7 @@ export default function TodayPage() {
               {ds.hasData && (
                 <button
                   onClick={() => setShowBreakdown(!showBreakdown)}
-                  className="pressable mt-5 flex w-full items-center justify-center gap-1.5 rounded-full bg-white/10 py-2.5 text-[14px] font-semibold text-white/90"
+                  className="pressable relative mt-5 flex w-full items-center justify-center gap-1.5 rounded-full bg-white/10 py-2.5 text-[14px] font-semibold text-white/90"
                 >
                   {showBreakdown ? "Hide breakdown" : "Score breakdown"}
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className={cx("transition-transform duration-300", showBreakdown && "rotate-180")} aria-hidden><path d="M6 9l6 6 6-6" /></svg>
@@ -122,18 +157,16 @@ export default function TodayPage() {
       <Section title="Log">
         <div className="grid grid-cols-4 gap-2">
           {KINDS.map((k) => (
-            <button key={k.kind} onClick={() => setSheet(k.kind)} className="surface pressable flex flex-col items-center gap-2 rounded-[20px] pt-3.5 pb-3">
+            <button key={k.kind} onClick={() => setSheet(k.kind)} className="liquid pressable flex flex-col items-center gap-2 rounded-[22px] pt-3.5 pb-3 !shadow-[var(--glass-shine),var(--shadow-card)]">
               <KindIcon kind={k.kind} size={42} />
               <span className="text-[12px] font-semibold tracking-[-0.01em]">{k.label}</span>
             </button>
           ))}
-          <button
-            onClick={() => quick("/logs/drink", { type: "water", quantityMl: 250 }, "+250 ml water")}
-            className="pressable flex flex-col items-center gap-2 rounded-[20px] bg-[linear-gradient(160deg,#4fb4ff,#0060df)] pt-3.5 pb-3 text-white shadow-[0_10px_24px_-10px_#0060df]"
-          >
-            <span className="num flex h-[42px] w-[42px] items-center justify-center rounded-[13px] bg-white/20 text-[17px] font-bold ring-1 ring-white/25">+1</span>
-            <span className="text-[12px] font-semibold">Glass water</span>
-          </button>
+          <WaterTile
+            ml={ds?.waterMl ?? 0}
+            goal={profile?.waterGoalMl ?? 2500}
+            onAdd={() => quick("/logs/drink", { type: "water", quantityMl: 250 }, "+250 ml water")}
+          />
         </div>
       </Section>
 
@@ -189,6 +222,53 @@ function Mini({ label, value, sub }: { label: string; value: string; sub: string
       <div className="num mt-0.5 text-[21px] font-bold leading-tight text-white">{value}</div>
       <div className="text-[11px] text-white/50">{sub}</div>
     </div>
+  );
+}
+
+/**
+ * One tap adds a 250 ml glass. The tile fills up with water as the day's total
+ * gets closer to the goal, with a gently moving wave on top.
+ */
+function WaterTile({ ml, goal, onAdd }: { ml: number; goal: number; onAdd: () => void }) {
+  const level = Math.min(1, goal ? ml / goal : 0);
+  return (
+    <button
+      onClick={onAdd}
+      aria-label={`Add a glass of water. ${(ml / 1000).toFixed(1)} of ${(goal / 1000).toFixed(1)} litres so far`}
+      className="rim pressable relative flex flex-col items-center gap-2 overflow-hidden rounded-[22px] bg-[linear-gradient(160deg,#7cc8ff,#2a8cff)] pt-3.5 pb-3 text-white shadow-[0_10px_24px_-10px_#0060df]"
+    >
+      {/* The water: at least a little shows so the tile always looks like water */}
+      <span
+        aria-hidden
+        className="absolute inset-x-0 bottom-0 transition-[height] duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        style={{ height: `${12 + level * 88}%` }}
+      >
+        <svg className="animate-wave absolute -top-[7px] left-0 h-2 w-[200%]" viewBox="0 0 200 8" preserveAspectRatio="none">
+          <path d="M0 4 Q 12.5 0 25 4 T 50 4 T 75 4 T 100 4 T 125 4 T 150 4 T 175 4 T 200 4 V 8 H 0 Z" fill="#0060df" fillOpacity="0.55" />
+        </svg>
+        <span className="absolute inset-0 bg-[#0060df]/55" />
+      </span>
+      <span className="num relative flex h-[42px] w-[42px] items-center justify-center rounded-[13px] bg-white/25 text-[17px] font-bold ring-1 ring-white/30 backdrop-blur-sm">+1</span>
+      <span className="relative text-[12px] font-semibold">{ml ? `${(ml / 1000).toFixed(1)} L` : "Glass water"}</span>
+    </button>
+  );
+}
+
+/** A small sun or moon next to the greeting. */
+function TimeOfDayIcon() {
+  const h = new Date().getHours();
+  if (h >= 6 && h < 18) {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ff9f0a" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+        <circle cx="12" cy="12" r="4.2" fill="#ffd60a" stroke="#ff9f0a" />
+        <path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="#5e5ce6" aria-hidden>
+      <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" />
+    </svg>
   );
 }
 
