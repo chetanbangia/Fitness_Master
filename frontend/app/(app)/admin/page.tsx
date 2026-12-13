@@ -5,24 +5,23 @@ import { useRouter } from "next/navigation";
 import { api, type Exercise, type FoodItem, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { shiftDay, shortDay, timeAgo, today } from "@/lib/date";
-import { Button, Card, Chips, cx, Empty, ErrorText, Field, LargeTitle, List, Row, Section, Segmented, Sheet, Spinner, TextInput, Toggle, useToast } from "@/components/ui";
+import { Button, Card, Chips, cx, Empty, ErrorText, Field, LargeTitle, List, Row, Section, Segmented, Sheet, Spinner, TextInput, useToast } from "@/components/ui";
 import { scoreStatus } from "@/components/charts";
 
 type Tab = "overview" | "users" | "invites" | "lists";
 
 export default function AdminPage() {
-  const { user } = useAuth();
-  const router = useRouter();
+  const { logout } = useAuth();
   const [tab, setTab] = useState<Tab>("overview");
-
-  useEffect(() => {
-    if (user && user.role !== "ADMIN") router.replace("/");
-  }, [user, router]);
-  if (user?.role !== "ADMIN") return null;
 
   return (
     <div>
-      <LargeTitle title="Admin" subtitle="Manage everyone" />
+      <div className="flex items-start justify-between">
+        <LargeTitle title="Admin" subtitle="Dashboard" />
+        <button onClick={() => logout()} className="pressable mt-5 mr-4 shrink-0 rounded-full bg-fill px-3.5 py-1.5 text-[15px] font-semibold text-crit-ink">
+          Log out
+        </button>
+      </div>
       <div className="px-4 pb-4">
         <Segmented
           value={tab}
@@ -68,7 +67,7 @@ function Overview({ onUsers }: { onUsers: () => void }) {
   }, []);
   if (!s) return <div className="flex justify-center py-20"><Spinner /></div>;
   const tiles: [string, number, string][] = [
-    ["👥 Members", s.users, `${s.activeUsers} active · ${s.admins} admin`],
+    ["👥 Members", s.users, `${s.activeUsers} active`],
     ["📝 Logged today", s.loggedToday, `of ${s.activeUsers} members`],
     ["📅 Active this week", s.loggedThisWeek, "logged in last 7 days"],
     ["📱 iPhone syncing", s.syncingIphone, "synced in last 7 days"],
@@ -221,7 +220,6 @@ function Users() {
                 label={
                   <span className={cx(!u.active && "text-ink2 line-through")}>
                     {u.name}
-                    {u.role === "ADMIN" && <span className="ml-2 rounded bg-fill px-1.5 py-0.5 text-[11px] font-semibold text-ink2">ADMIN</span>}
                   </span>
                 }
                 detail={`Last log: ${u.lastLogDate ? (u.lastLogDate === today() ? "today" : shortDay(u.lastLogDate)) : "never"} · Sync: ${timeAgo(u.lastSyncAt)}`}
@@ -241,7 +239,6 @@ function AddPersonSheet({ open, onClose, onAdded }: { open: boolean; onClose: ()
   const toast = useToast();
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [method, setMethod] = useState<"google" | "password">("google");
-  const [admin, setAdmin] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
@@ -252,12 +249,11 @@ function AddPersonSheet({ open, onClose, onAdded }: { open: boolean; onClose: ()
     try {
       const email = form.email.trim().toLowerCase();
       await api("/admin/users", {
-        body: { name: form.name, email, password: method === "password" ? form.password : undefined, role: admin ? "ADMIN" : "USER" },
+        body: { name: form.name, email, password: method === "password" ? form.password : undefined },
       });
       onAdded();
       onClose();
       setForm({ name: "", email: "", password: "" });
-      setAdmin(false);
       const how =
         method === "google"
           ? `Tap “Continue with Google” and pick ${email}.`
@@ -301,11 +297,6 @@ function AddPersonSheet({ open, onClose, onAdded }: { open: boolean; onClose: ()
       ) : (
         <p className="mt-2 px-1 text-[13px] text-ink2">They tap “Continue with Google” with this Gmail. No password needed.</p>
       )}
-      <div className="mt-4">
-        <List>
-          <Row label="Make admin" right={<Toggle checked={admin} onChange={setAdmin} />} />
-        </List>
-      </div>
       <ErrorText>{error}</ErrorText>
       <Button
         className="mt-5 w-full"

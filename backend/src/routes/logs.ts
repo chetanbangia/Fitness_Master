@@ -1,10 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
 import { ah, formatDay, HttpError, parseDay, prisma, round } from "../lib.js";
-import { requireUser } from "../auth.js";
+import { requireMember, requireUser } from "../auth.js";
 
 export const logsRouter = Router();
-logsRouter.use(requireUser);
+logsRouter.use(requireUser, requireMember);
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be YYYY-MM-DD");
 

@@ -33,7 +33,11 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   if (!res.ok) {
     if (res.status === 401 && token) {
       tokenStore.clear();
-      if (typeof window !== "undefined" && !location.pathname.startsWith("/login")) location.href = "/login";
+      if (typeof window !== "undefined") {
+        // Admin pages have their own sign-in screen at /admin
+        const dest = location.pathname.startsWith("/admin") ? "/admin" : "/login";
+        if (!location.pathname.startsWith(dest)) location.href = dest;
+      }
     }
     throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
   }

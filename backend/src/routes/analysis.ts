@@ -1,10 +1,10 @@
 import { Router } from "express";
 import { ah, formatDay, HttpError } from "../lib.js";
-import { requireUser } from "../auth.js";
+import { requireMember, requireUser } from "../auth.js";
 import { analyze } from "../analysis.js";
 
 export const analysisRouter = Router();
-analysisRouter.use(requireUser);
+analysisRouter.use(requireUser, requireMember);
 
 export function parseRange(q: Record<string, unknown>) {
   const days = Number(q.days ?? 7);

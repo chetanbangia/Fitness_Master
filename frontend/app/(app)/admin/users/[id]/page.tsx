@@ -169,10 +169,6 @@ function AdminUser() {
             <List>
               <Row label={<span className="text-accent">Edit name / email</span>} onClick={() => setEdit(true)} />
               <Row
-                label="Admin access"
-                right={<Toggle checked={u.role === "ADMIN"} onChange={(v) => (isMe ? toast("You can't change your own role", "error") : patch({ role: v ? "ADMIN" : "USER" }, v ? "Now an admin" : "Admin removed"))} />}
-              />
-              <Row
                 label="Account enabled"
                 right={<Toggle checked={u.active} onChange={(v) => (isMe ? toast("You can't disable yourself", "error") : patch({ active: v }, v ? "Account enabled" : "Account disabled"))} />}
               />

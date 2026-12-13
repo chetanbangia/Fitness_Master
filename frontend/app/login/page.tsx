@@ -55,6 +55,11 @@ export default function LoginPage() {
           <Link href="/register" className="font-semibold text-accent">
             Create account
           </Link>
+          <div className="mt-4">
+            <Link href="/admin" className="text-[14px] text-ink2 underline-offset-2 hover:underline">
+              Admin dashboard →
+            </Link>
+          </div>
         </>
       }
     >

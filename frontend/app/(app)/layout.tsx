@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { cx, FullScreenSpinner } from "@/components/ui";
+import { Button, cx, ErrorText, FullScreenSpinner, TextInput } from "@/components/ui";
+import { AuthScreen } from "@/components/AuthScreen";
+import { api, tokenStore, type User } from "@/lib/api";
 
 const icons = {
   today: (
@@ -17,41 +19,122 @@ const icons = {
       <path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" />
     </>
   ),
-  admin: (
-    <>
-      <path d="M12 2l8 4v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6l8-4z" />
-      <path d="M9 12l2 2 4-4" />
-    </>
-  ),
 };
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
+  // usePathname must sit inside Suspense for prerendering
+  return (
+    <Suspense fallback={<FullScreenSpinner />}>
+      <Shell>{children}</Shell>
+    </Suspense>
+  );
+}
+
+/**
+ * Members (Chetan, Nilesh, …) get Today / Insights / Profile.
+ * The admin is a dashboard-only login: it lives at /admin and never logs its own data.
+ */
+function Shell({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
+  const path = usePathname();
+  const onAdmin = path.startsWith("/admin");
+  const isAdmin = user?.role === "ADMIN";
 
   useEffect(() => {
-    if (!loading && !user) router.replace("/login");
-  }, [loading, user, router]);
+    if (loading) return;
+    if (!user && !onAdmin) router.replace("/login");
+    else if (isAdmin && !onAdmin) router.replace("/admin");
+  }, [loading, user, isAdmin, onAdmin, router]);
 
-  if (loading || !user) return <FullScreenSpinner />;
+  if (loading) return <FullScreenSpinner />;
+  if (onAdmin && !user) return <AdminLogin />;
+  if (onAdmin && !isAdmin) return <MemberOnAdmin />;
+  if (!user || (isAdmin && !onAdmin)) return <FullScreenSpinner />;
 
+  if (isAdmin) return <div className="pt-safe pb-safe mx-auto min-h-dvh max-w-xl pb-8">{children}</div>;
   return (
     <div className="pt-safe pb-tabbar mx-auto min-h-dvh max-w-xl">
       {children}
-      <Suspense fallback={null}>
-        <TabBar isAdmin={user.role === "ADMIN"} />
-      </Suspense>
+      <TabBar />
     </div>
   );
 }
 
-function TabBar({ isAdmin }: { isAdmin: boolean }) {
+function AdminLogin() {
+  const { refresh } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      const r = await api<{ token: string; user: User }>("/auth/login", { body: { email, password } });
+      if (r.user.role !== "ADMIN") {
+        setError("That's a member account. Members log in on the normal login page.");
+        return;
+      }
+      tokenStore.set(r.token);
+      await refresh();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthScreen
+      title="Admin dashboard"
+      subtitle="Sign in to see everyone's progress"
+      footer={
+        <Link href="/login" className="font-semibold text-accent">
+          Member login
+        </Link>
+      }
+    >
+      <form onSubmit={submit} className="space-y-3">
+        <TextInput type="email" autoComplete="username" inputMode="email" placeholder="Admin email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <TextInput type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <ErrorText>{error}</ErrorText>
+        <Button type="submit" loading={busy} className="w-full">
+          Open Dashboard
+        </Button>
+      </form>
+    </AuthScreen>
+  );
+}
+
+/** A member opened /admin: offer to switch accounts. */
+function MemberOnAdmin() {
+  const { user, logout } = useAuth();
+  return (
+    <AuthScreen
+      title="Admin dashboard"
+      subtitle={`You're logged in as ${user!.name}. Log out to sign in as admin.`}
+      footer={
+        <Link href="/" className="font-semibold text-accent">
+          Back to my day
+        </Link>
+      }
+    >
+      <Button className="w-full" onClick={() => logout("/admin")}>
+        Log out & sign in as admin
+      </Button>
+    </AuthScreen>
+  );
+}
+
+function TabBar() {
   const path = usePathname();
   const tabs = [
     { href: "/", label: "Today", icon: icons.today },
     { href: "/insights", label: "Insights", icon: icons.insights },
     { href: "/profile", label: "Profile", icon: icons.profile },
-    ...(isAdmin ? [{ href: "/admin", label: "Admin", icon: icons.admin }] : []),
   ];
 
   return (

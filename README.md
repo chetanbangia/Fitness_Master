@@ -32,11 +32,14 @@ iPhone Shortcut (nightly Health sync) ──► Render: Express API (backend/) �
   (0.83 g/kg, more if you train), heavy drinking days (6+ drinks), weight trend, logging streak, and leads with
   the one area to focus on.
 - **Apple Health sync** through an iOS Shortcut. The Health Auto Export app also works.
-- **Private group**: the first account becomes the admin. Others join when the admin adds their email
+- **Members and a separate admin dashboard**: members (e.g. Chetan and Nilesh) each log their own day and see
+  only their own analysis. The admin is a dashboard-only login at **/admin**: it never logs data, isn't counted
+  as a member, and has its own Log out so you can switch to a member account.
+- **Private group**: members join when the admin adds their email
   (with a password, or Google-only), or with an invite code.
 - **Continue with Google** (optional): anyone the admin has added signs in with their Gmail, no password needed.
   Everyone can change their password in Profile, and Google-only accounts can set one.
-- **Admin panel**: stats, this week's score for every member, users (search/filter, edit, enable/disable, make admin, reset password,
+- **Admin panel**: stats, this week's score for every member, users (search/filter, edit, enable/disable, reset password,
   reset sync key, delete, view their health if they allow it), invites (share via WhatsApp),
   and editing the food and exercise lists.
 - **iPhone-first UI**: safe areas for the Dynamic Island and home bar, bottom tab bar, bottom sheets,
@@ -66,7 +69,9 @@ echo NEXT_PUBLIC_API_URL=http://localhost:4000 > .env.local
 npm run dev               # http://localhost:3000
 ```
 
-Open http://localhost:3000. The first account you create becomes the **admin**.
+Open http://localhost:3000 for members and http://localhost:3000/admin for the admin dashboard.
+On an empty database the first account you create becomes the admin login; or create accounts with
+`BOOTSTRAP_ACCOUNTS` (below) and run `npm run seed`.
 
 To try it on your iPhone over Wi-Fi, run `npm run dev -- -H 0.0.0.0` in `frontend/`, open
 `http://<your-PC-IP>:3000`, and set `NEXT_PUBLIC_API_URL` and the backend `CORS_ORIGINS` to use your PC's IP.
@@ -83,7 +88,8 @@ Put this folder in a **GitHub repo** first; both Render and Vercel deploy from G
 3. Optional settings on the **vitals-api** service (Environment tab):
    - `BOOTSTRAP_ACCOUNTS`: starting accounts, created on the next deploy if they don't exist yet.
      One per line or separated by `;`, as `Name | email | password | admin`. Leave the password empty
-     for a Google-only account and leave off `| admin` for a normal member. Existing accounts are never
+     for a Google-only account and leave off `| admin` for a normal member. Example:
+     `Admin | admin@example.com | <password> | admin; Chetan | <email> | <password>; Nilesh | <email> | <password>`. Existing accounts are never
      changed, so passwords changed in the app stay changed. You can delete this variable after the first deploy.
    - `GOOGLE_CLIENT_ID`: turns on "Continue with Google" (see below).
 4. On each deploy the API runs migrations, seeds the food/exercise lists and starts.
@@ -117,7 +123,7 @@ automatically the first time its owner signs in with the same Gmail.
 ### 4. First run
 1. Open the Vercel URL on your iPhone in **Safari** → **Share → Add to Home Screen**.
 2. Log in with an account from `BOOTSTRAP_ACCOUNTS`, or create your account right away
-   (the first account becomes the admin).
+   (the first account becomes the admin login). The admin dashboard is at `/admin`.
 3. Profile → fill in age, height, weight and goals.
 4. Add friends in Admin → Users → **+ Add**, or share an invite code from Admin → Invites.
 5. Set up the iPhone sync: see [shortcut/README.md](shortcut/README.md).

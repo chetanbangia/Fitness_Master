@@ -53,6 +53,12 @@ export async function requireUser(req: Request, _res: Response, next: NextFuncti
   }
 }
 
+/** Logging and personal analysis are for members; the admin login is a dashboard only. */
+export function requireMember(req: Request, _res: Response, next: NextFunction) {
+  if (req.user?.role === "ADMIN") return next(new HttpError(403, "The admin dashboard can't log entries. Log in as a member."));
+  next();
+}
+
 export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
   if (req.user?.role !== "ADMIN") return next(new HttpError(403, "Admins only"));
   next();

@@ -11,7 +11,8 @@ interface AuthState {
   register: (data: { name: string; email: string; password: string; inviteCode?: string }) => Promise<void>;
   /** Google sign-in: send the ID token to the API and keep the returned session. */
   loginWithGoogle: (data: { idToken: string; nonce: string; inviteCode?: string }) => Promise<{ created: boolean }>;
-  logout: () => void;
+  /** Clears the session and goes to the member login (or another page, e.g. /admin). */
+  logout: (to?: string) => void;
   refresh: () => Promise<void>;
 }
 
@@ -61,11 +62,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { created: r.created };
   };
 
-  const logout = () => {
+  const logout = (to = "/login") => {
     tokenStore.clear();
     setUser(null);
     setProfile(null);
-    location.href = "/login";
+    location.href = to;
   };
 
   return (

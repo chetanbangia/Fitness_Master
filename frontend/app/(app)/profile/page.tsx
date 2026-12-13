@@ -202,7 +202,7 @@ export default function ProfilePage() {
 
       <Section>
         <List>
-          <Row label="Log out" danger onClick={logout} />
+          <Row label="Log out" danger onClick={() => logout()} />
         </List>
       </Section>
 
