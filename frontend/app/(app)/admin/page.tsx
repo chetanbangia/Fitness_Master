@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, type Exercise, type FoodItem, type User } from "@/lib/api";
+import { api, type Exercise, type FoodItem, type Goal, type Targets, type User } from "@/lib/api";
+import { GOAL_META, MACRO_COLORS, MacroBar } from "@/components/Targets";
+import { KCAL_PER_STD_DRINK, MIN_LIFE_PER_CIGARETTE, minutesText } from "@/lib/harms";
 import { useAuth } from "@/lib/auth";
 import { shiftDay, shortDay, timeAgo, today } from "@/lib/date";
 import { Button, Card, Chips, cx, Empty, ErrorText, Field, LargeTitle, List, Row, Section, Segmented, Sheet, Spinner, TextInput, useToast } from "@/components/ui";
@@ -62,8 +64,8 @@ function Overview({ onUsers }: { onUsers: () => void }) {
   const [s, setS] = useState<Stats | null>(null);
   const [members, setMembers] = useState<AdminUser[] | null>(null);
   useEffect(() => {
-    api<Stats>("/admin/stats").then(setS);
-    api<{ users: AdminUser[] }>("/admin/users").then((r) => setMembers(r.users.filter((u) => u.active)));
+    api<Stats>(`/admin/stats?today=${today()}`).then(setS);
+    api<{ users: AdminUser[] }>(`/admin/users?today=${today()}`).then((r) => setMembers(r.users.filter((u) => u.active)));
   }, []);
   if (!s) return <div className="flex justify-center py-20"><Spinner /></div>;
   const tiles: [string, number, string][] = [
@@ -111,6 +113,18 @@ function Overview({ onUsers }: { onUsers: () => void }) {
           </List>
         )}
       </Section>
+      {members && members.some((u) => u.week) && (
+        <Section title="Today & this week" footer="Nutrition is today's food against each person's targets. Habits are totals for the last 7 days.">
+          <div className="space-y-2.5">
+            {members
+              .filter((u) => u.week)
+              .map((u) => (
+                <MemberCard key={u.id} u={u} onOpen={() => router.push(`/admin/users/${u.id}`)} />
+              ))}
+          </div>
+        </Section>
+      )}
+
       <Section title="Master lists">
         <List>
           <Row label="Foods" value={s.foods} />
@@ -133,8 +147,13 @@ interface Week {
   previousScore: number | null;
   daysLogged: number;
   todayScore: number | null;
+  today: { calories: number; protein: number; carbs: number; fat: number } | null;
+  cigarettes: number;
+  standardDrinks: number;
+  shortSleepNights: number;
+  sleepDebtHours: number;
 }
-type AdminUser = User & { shareWithAdmin: boolean; lastLogDate: string | null; week: Week | null };
+type AdminUser = User & { shareWithAdmin: boolean; goal: Goal | null; targets: Targets | null; lastLogDate: string | null; week: Week | null };
 
 function Avatar({ user }: { user: User }) {
   if (user.avatarUrl) {
@@ -164,6 +183,50 @@ function WeekScore({ week }: { week: Week }) {
   );
 }
 
+/** One member at a glance: goal, today's protein and calories, and the week's harmful habits. */
+function MemberCard({ u, onOpen }: { u: AdminUser; onOpen: () => void }) {
+  const w = u.week!;
+  const t = u.targets;
+  const habits: [string, string, string, boolean][] = [
+    ["🚬", w.cigarettes ? `${w.cigarettes} cigarettes` : "No smoking", w.cigarettes ? `−${minutesText(w.cigarettes * MIN_LIFE_PER_CIGARETTE)} of life` : "✓", w.cigarettes > 0],
+    ["🥃", w.standardDrinks ? `${w.standardDrinks} std drinks` : "No alcohol", w.standardDrinks ? `+${Math.round(w.standardDrinks * KCAL_PER_STD_DRINK)} empty kcal` : "✓", w.standardDrinks > 0],
+    ["😴", w.shortSleepNights ? `${w.shortSleepNights} short ${w.shortSleepNights === 1 ? "night" : "nights"}` : "Sleep on track", w.shortSleepNights ? `${w.sleepDebtHours} h sleep debt` : "✓", w.shortSleepNights > 0],
+  ];
+  return (
+    <Card className="p-4" onClick={onOpen}>
+      <div className="flex items-center gap-3">
+        <Avatar user={u} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[17px] font-semibold">{u.name}</div>
+          <div className="text-[13px] text-ink2">
+            {u.goal ? `${GOAL_META[u.goal].emoji} ${GOAL_META[u.goal].label}` : "No goal set yet"}
+            {t && ` · BMI ${t.bmi}`}
+          </div>
+        </div>
+        <span className="text-[20px] text-ink2">›</span>
+      </div>
+      {t ? (
+        <div className="mt-3.5 grid grid-cols-2 gap-4">
+          <MacroBar label="Protein" eaten={w.today?.protein ?? 0} target={t.proteinG} color={MACRO_COLORS.protein} />
+          <MacroBar label="Calories" eaten={w.today?.calories ?? 0} target={t.calories} unit="kcal" color={MACRO_COLORS.calories} />
+        </div>
+      ) : (
+        <p className="mt-3 text-[14px] text-ink2">Targets appear once they enter their height, weight, age and goal.</p>
+      )}
+      <div className="mt-3.5 space-y-1.5 border-t border-sep/50 pt-3">
+        {habits.map(([emoji, label, harm, bad]) => (
+          <div key={emoji} className="flex items-center justify-between gap-2 text-[14px]">
+            <span>
+              <span aria-hidden>{emoji}</span> {label}
+            </span>
+            <span className={cx("num font-semibold", bad ? "text-crit-ink" : "text-good-ink")}>{harm}</span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 function Users() {
   const router = useRouter();
   const [users, setUsers] = useState<AdminUser[] | null>(null);
@@ -171,7 +234,7 @@ function Users() {
   const [filter, setFilter] = useState<"all" | "active" | "inactive" | "disabled">("all");
   const [adding, setAdding] = useState(false);
 
-  const load = useCallback(() => api<{ users: AdminUser[] }>("/admin/users").then((r) => setUsers(r.users)), []);
+  const load = useCallback(() => api<{ users: AdminUser[] }>(`/admin/users?today=${today()}`).then((r) => setUsers(r.users)), []);
   useEffect(() => {
     load();
   }, [load]);

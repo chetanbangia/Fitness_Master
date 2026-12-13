@@ -16,6 +16,12 @@ const icons = {
   today: (
     <path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.7 4.5c2.1 0 3.6 1.1 5.3 3 1.7-1.9 3.2-3 5.3-3 3.7 0 5.8 3.8 4.3 7.2C19.5 16.4 12 21 12 21z" />
   ),
+  nutrition: (
+    <>
+      <path d="M3 11h18a9 9 0 0 1-18 0z" />
+      <path d="M8 7c0-1.5 1-2 1-3.5M12 7c0-1.5 1-2 1-3.5M16 7c0-1.5 1-2 1-3.5" />
+    </>
+  ),
   insights: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   profile: (
     <>
@@ -44,10 +50,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const onAdmin = path.startsWith("/admin");
   const isAdmin = user?.role === "ADMIN";
-  // First login: ask for body details before anything else (decided once per visit)
+  // After each login: ask for (or confirm) body details and goal before anything else (decided once per visit)
   const [onboarding, setOnboarding] = useState<boolean | null>(null);
   useEffect(() => {
-    if (user && !isAdmin && profile && onboarding === null) setOnboarding(needsOnboarding(user.id, profile));
+    if (user && !isAdmin && profile && onboarding === null) setOnboarding(needsOnboarding(user, profile));
   }, [user, isAdmin, profile, onboarding]);
 
   useEffect(() => {
@@ -64,6 +70,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   if (isAdmin) return <div className="pt-safe pb-safe mx-auto min-h-dvh max-w-xl pb-8">{children}</div>;
   if (onboarding === null) return <FullScreenSpinner />;
   if (onboarding) return <Onboarding onDone={() => setOnboarding(false)} />;
+  // Profile → "Body details & goal"
+  if (path === "/setup") return <Onboarding fromProfile onDone={() => router.push("/profile")} />;
   return (
     <div className="pt-safe pb-tabbar mx-auto min-h-dvh max-w-xl">
       <div className="scroll-edge" aria-hidden />
@@ -151,6 +159,7 @@ function TabBar() {
   const [menu, setMenu] = useState(false);
   const tabs = [
     { href: "/", label: "Today", icon: icons.today },
+    { href: "/nutrition", label: "Nutrition", icon: icons.nutrition },
     { href: "/insights", label: "Insights", icon: icons.insights },
     { href: "/profile", label: "Profile", icon: icons.profile },
   ];

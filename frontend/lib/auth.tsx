@@ -1,11 +1,13 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, tokenStore, type Profile, type User } from "./api";
+import { api, tokenStore, type Profile, type Targets, type User } from "./api";
 
 interface AuthState {
   user: User | null;
   profile: Profile | null;
+  /** Daily calorie and macro targets; null until body details are filled in. */
+  targets: Targets | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (data: { name: string; email: string; password: string; inviteCode?: string }) => Promise<void>;
@@ -21,6 +23,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [targets, setTargets] = useState<Targets | null>(null);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
@@ -30,9 +33,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     try {
-      const r = await api<{ user: User; profile: Profile }>("/me");
+      const r = await api<{ user: User; profile: Profile; targets: Targets | null }>("/me");
       setUser(r.user);
       setProfile(r.profile);
+      setTargets(r.targets);
     } catch {
       setUser(null);
       setProfile(null);
@@ -70,7 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, login, register, loginWithGoogle, logout, refresh }}>
+    <AuthContext.Provider value={{ user, profile, targets, loading, login, register, loginWithGoogle, logout, refresh }}>
       {children}
     </AuthContext.Provider>
   );

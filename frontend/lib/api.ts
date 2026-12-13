@@ -93,6 +93,28 @@ export interface Profile {
   sleepGoalHours: number;
   moveGoalKcal: number;
   shareWithAdmin: boolean;
+  goal: Goal | null;
+  activityLevel: ActivityLevel | null;
+  detailsConfirmedAt: string | null;
+}
+
+export type Goal = "muscle" | "lose" | "fit";
+export type ActivityLevel = "sedentary" | "light" | "moderate" | "active";
+
+/** Daily targets worked out from body details and goal (see backend/src/targets.ts). */
+export interface Targets {
+  goal: Goal;
+  activityLevel: ActivityLevel;
+  bmi: number;
+  bmrKcal: number;
+  burnKcal: number;
+  calories: number;
+  proteinG: number;
+  proteinPerKg: number;
+  carbsG: number;
+  fatG: number;
+  fiberG: number;
+  waterMl: number;
 }
 
 export interface FoodItem {
@@ -113,7 +135,7 @@ export interface Exercise {
   category: string;
 }
 
-export interface FoodLog { id: string; meal: string; name: string; quantity: number; unit: string; calories: number; protein: number }
+export interface FoodLog { id: string; meal: string; name: string; quantity: number; unit: string; calories: number; protein: number; carbs: number; fat: number }
 export interface DrinkLog { id: string; type: string; quantityMl: number }
 export interface AlcoholLog { id: string; drinkType: string; pegs: number; pegMl: number; abv: number; standardDrinks: number }
 export interface SmokingLog { id: string; type: string; count: number }
@@ -142,6 +164,8 @@ export interface DayStats {
   components: Record<Component, number | null>;
   calories: number;
   protein: number;
+  carbs: number;
+  fat: number;
   caloriesBurned: number;
   waterMl: number;
   standardDrinks: number;
@@ -162,7 +186,7 @@ export interface Insight {
 
 export interface Summary {
   range: { from: string; to: string; days: number };
-  goals: { calorieGoal: number; stepGoal: number; waterGoalMl: number; sleepGoalHours: number; proteinG: number | null };
+  goals: { calorieGoal: number; stepGoal: number; waterGoalMl: number; sleepGoalHours: number; proteinG: number | null; proteinPerKg: number };
   body: {
     weightKg: number | null;
     bmi: number | null;

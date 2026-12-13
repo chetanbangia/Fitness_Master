@@ -8,9 +8,16 @@ import { analyze } from "../analysis.js";
 import { getDay } from "./logs.js";
 import { parseRange } from "./analysis.js";
 import { passwordSchema } from "./auth.js";
+import { targetsFor } from "../targets.js";
 
 export const adminRouter = Router();
 adminRouter.use(requireUser, requireAdmin);
+
+/** "Today" as the admin's device sees it (?today=YYYY-MM-DD), since the server runs on UTC. */
+function clientToday(q: unknown) {
+  const t = String(q ?? "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : formatDay(new Date());
+}
 
 const LOG_TABLES = ["foodLog", "drinkLog", "alcoholLog", "smokingLog", "exerciseLog", "otherActivity"] as const;
 
@@ -34,8 +41,8 @@ async function lastLogDates(userIds: string[]) {
 
 adminRouter.get(
   "/stats",
-  ah(async (_req, res) => {
-    const today = parseDay(formatDay(new Date()));
+  ah(async (req, res) => {
+    const today = parseDay(clientToday(req.query.today));
     const weekAgo = addDays(today, -6);
     const [users, activeUsers, admins, openInvites, foods, exercises] = await Promise.all([
       // Members only: the admin login is a dashboard, not a member
@@ -61,20 +68,28 @@ adminRouter.get(
 
 adminRouter.get(
   "/users",
-  ah(async (_req, res) => {
+  ah(async (req, res) => {
     const users = await prisma.user.findMany({ where: { role: "USER" }, orderBy: { createdAt: "asc" }, include: { profile: true } });
     const last = await lastLogDates(users.map((u) => u.id));
-    const end = formatDay(new Date());
+    const end = clientToday(req.query.today);
     // A small group (you + friends), so a 7-day analysis per member is cheap enough
     const weeks = await Promise.all(
       users.map(async (u) => {
         if (u.profile && !u.profile.shareWithAdmin) return null;
         const a = await analyze(u.id, end, 7);
+        const t = a.days[a.days.length - 1];
+        const sleepGoal = u.profile?.sleepGoalHours ?? 7.5;
+        const nights = a.days.filter((d) => d.sleepHours != null);
         return {
           score: a.summary.score,
           previousScore: a.previous.score,
           daysLogged: a.summary.daysLogged,
-          todayScore: a.days[a.days.length - 1]?.score ?? null,
+          todayScore: t?.score ?? null,
+          today: t ? { calories: t.calories, protein: t.protein, carbs: t.carbs, fat: t.fat } : null,
+          cigarettes: a.summary.totals.cigarettes,
+          standardDrinks: a.summary.totals.standardDrinks,
+          shortSleepNights: nights.filter((d) => d.sleepHours! < sleepGoal).length,
+          sleepDebtHours: Math.round(nights.reduce((s, d) => s + Math.max(0, sleepGoal - d.sleepHours!), 0) * 10) / 10,
         };
       }),
     );
@@ -82,6 +97,8 @@ adminRouter.get(
       users: users.map((u, i) => ({
         ...publicUser(u),
         shareWithAdmin: u.profile?.shareWithAdmin ?? true,
+        goal: u.profile?.goal ?? null,
+        targets: u.profile && u.profile.shareWithAdmin ? targetsFor(u.profile) : null,
         lastLogDate: last.get(u.id) ?? null,
         week: weeks[i],
       })),
@@ -136,6 +153,7 @@ adminRouter.get(
     res.json({
       user: { ...publicUser(u), lastLogDate: last.get(u.id) ?? null },
       profile: u.profile,
+      targets: u.profile ? targetsFor(u.profile) : null,
       invitedBy: u.inviteUsed?.createdBy.name ?? null,
       counts,
     });
@@ -163,7 +181,7 @@ adminRouter.get(
   ah(async (req, res) => {
     const id = String(req.params.id);
     await assertShared(id);
-    res.json(await getDay(id, String(req.query.date ?? formatDay(new Date()))));
+    res.json(await getDay(id, clientToday(req.query.date)));
   }),
 );
 

@@ -2,7 +2,9 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { api, type Profile, type Summary, type User } from "@/lib/api";
+import { api, type DayLog, type Profile, type Summary, type Targets, type User } from "@/lib/api";
+import { ACTIVITY_META, GOAL_META, MACRO_COLORS, MacroBar, TargetsGrid } from "@/components/Targets";
+import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokingHarm } from "@/lib/harms";
 import { useAuth } from "@/lib/auth";
 import { shortDay, timeAgo, today } from "@/lib/date";
 import { InsightsView } from "@/components/InsightsView";
@@ -11,6 +13,7 @@ import { Button, Card, ErrorText, Field, List, Row, Section, Segmented, Sheet, S
 interface Detail {
   user: User & { lastLogDate: string | null };
   profile: Profile | null;
+  targets: Targets | null;
   invitedBy: string | null;
   counts: Record<string, number>;
 }
@@ -124,7 +127,10 @@ function AdminUser() {
             </Card>
           </Section>
         ) : (
-          <InsightsView fetchSummary={fetchSummary} />
+          <>
+            <TodayFocus id={u.id} name={u.name.split(" ")[0]} profile={p} targets={d.targets} />
+            <InsightsView fetchSummary={fetchSummary} />
+          </>
         )
       ) : (
         <>
@@ -160,8 +166,18 @@ function AdminUser() {
                 <Row label="Gender" value={p.gender ?? "–"} />
                 <Row label="Height" value={p.heightCm ? `${p.heightCm} cm` : "–"} />
                 <Row label="Weight" value={p.weightKg ? `${p.weightKg} kg` : "–"} />
+                <Row label="BMI" value={d.targets ? d.targets.bmi : "–"} />
+                <Row label="Goal" value={p.goal ? `${GOAL_META[p.goal].emoji} ${GOAL_META[p.goal].label}` : "Not set yet"} />
+                <Row label="Activity" value={p.activityLevel ? ACTIVITY_META[p.activityLevel].detail : "–"} />
+                <Row label="Details confirmed" value={timeAgo(p.detailsConfirmedAt)} />
                 <Row label="Goals" detail={`${p.calorieGoal} kcal · ${p.stepGoal.toLocaleString("en-IN")} steps · ${p.waterGoalMl} ml · ${p.sleepGoalHours} h sleep`} />
               </List>
+            </Section>
+          )}
+
+          {d.targets && (
+            <Section title="Daily targets">
+              <TargetsGrid t={d.targets} />
             </Section>
           )}
 
@@ -225,5 +241,76 @@ function EditSheet({ open, onClose, user, onSaved }: { open: boolean; onClose: (
         Save
       </Button>
     </Sheet>
+  );
+}
+
+/** What the member ate today against their targets, and today's harmful habits. */
+function TodayFocus({ id, name, profile, targets }: { id: string; name: string; profile: Profile | null; targets: Targets | null }) {
+  const [day, setDay] = useState<DayLog | null>(null);
+  useEffect(() => {
+    api<DayLog>(`/admin/users/${id}/day?date=${today()}`).then(setDay).catch(() => setDay(null));
+  }, [id]);
+  if (!day) return null;
+  const sum = (k: "calories" | "protein" | "carbs" | "fat") => day.food.reduce((s, f) => s + f[k], 0);
+  const sleepGoal = profile?.sleepGoalHours ?? 7.5;
+  const sleep = day.checkin?.sleepHours ?? day.health.sleep_hours ?? null;
+  const short = sleep != null ? sleepHarm(sleep, sleepGoal) : null;
+  const cigs = day.smoking.filter((x) => x.type === "cigarette" || x.type === "bidi").reduce((n, x) => n + x.count, 0);
+  const std = day.alcohol.reduce((n, a) => n + a.standardDrinks, 0);
+  const harms = [
+    cigs > 0 && ["🚬", `${cigs} cigarettes`, `−${minutesText(cigs * MIN_LIFE_PER_CIGARETTE)} of life`, smokingHarm("cigarette", cigs).points[1]],
+    std > 0 && ["🥃", `${std.toFixed(1)} standard drinks`, alcoholHarm(std).headline, alcoholHarm(std, profile?.goal).points[2]],
+    short && ["😴", `Slept ${sleep} h of ${sleepGoal} h`, short.headline, short.points[0]],
+  ].filter((x): x is string[] => !!x);
+  return (
+    <>
+      <Section title={`${name}'s nutrition today`}>
+        <Card className="p-4">
+          {targets ? (
+            <div className="space-y-3.5">
+              <MacroBar label="Calories" eaten={sum("calories")} target={targets.calories} unit="kcal" color={MACRO_COLORS.calories} />
+              <MacroBar label="Protein" eaten={sum("protein")} target={targets.proteinG} color={MACRO_COLORS.protein} />
+              <MacroBar label="Carbs" eaten={sum("carbs")} target={targets.carbsG} color={MACRO_COLORS.carbs} />
+              <MacroBar label="Fat" eaten={sum("fat")} target={targets.fatG} color={MACRO_COLORS.fat} />
+            </div>
+          ) : (
+            <p className="text-[15px] text-ink2">No targets yet: {name} hasn&apos;t entered body details and a goal.</p>
+          )}
+          {day.food.length > 0 && (
+            <div className="mt-4 space-y-1 border-t border-sep/50 pt-3">
+              {day.food.map((f) => (
+                <div key={f.id} className="flex justify-between gap-3 text-[14px]">
+                  <span className="truncate">
+                    <span className="text-ink2">{f.meal[0].toUpperCase() + f.meal.slice(1)} ·</span> {f.name}
+                  </span>
+                  <span className="num shrink-0 text-ink2">
+                    {Math.round(f.calories)} kcal · {Math.round(f.protein)} g P
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </Section>
+      <Section title="Harm today">
+        {harms.length ? (
+          <div className="rounded-[22px] border border-crit/25 bg-crit/[0.07] p-4">
+            {harms.map(([emoji, title, headline, why], i) => (
+              <div key={title} className={i > 0 ? "mt-3 border-t border-crit/15 pt-3" : ""}>
+                <div className="flex justify-between gap-2 text-[15px] font-semibold">
+                  <span>
+                    <span aria-hidden>{emoji}</span> {title}
+                  </span>
+                  <span className="num text-crit-ink">{headline}</span>
+                </div>
+                <p className="mt-0.5 text-[13px] text-ink2">{why}</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Card className="p-4 text-[15px] text-good-ink">✓ No smoking, no alcohol{sleep != null ? " and enough sleep" : ""} logged today.</Card>
+        )}
+      </Section>
+    </>
   );
 }
