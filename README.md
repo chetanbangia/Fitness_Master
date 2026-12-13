@@ -18,7 +18,7 @@ iPhone Shortcut (nightly Health sync) ──► Render: Express API (backend/) �
 
 ## Features
 
-- **Daily logging** with one-handed bottom sheets: food (91 Indian and common foods with calories and
+- **Daily logging** with one-handed bottom sheets: food (109 Indian and common foods, including full and half plate combos like rajma chawal and kadhi chawal, with calories and
   macros, or custom), water/tea/coffee, alcohol (type, peg size 30/60 ml, count, ABV, converted to
   standard drinks), smoking, workouts (36 exercises, duration, intensity, converted to calories via MET),
   other activities, and a daily check-in for sleep, mood, stress and weight.
