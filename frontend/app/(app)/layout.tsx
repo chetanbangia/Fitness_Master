@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { Button, cx, ErrorText, FullScreenSpinner, TextInput } from "@/components/ui";
 import { AuthScreen } from "@/components/AuthScreen";
+import { needsOnboarding, Onboarding } from "@/components/Onboarding";
 import { api, tokenStore, type User } from "@/lib/api";
 
 const icons = {
@@ -35,11 +36,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
  * The admin is a dashboard-only login: it lives at /admin and never logs its own data.
  */
 function Shell({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, profile, loading } = useAuth();
   const router = useRouter();
   const path = usePathname();
   const onAdmin = path.startsWith("/admin");
   const isAdmin = user?.role === "ADMIN";
+  // First login: ask for body details before anything else (decided once per visit)
+  const [onboarding, setOnboarding] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (user && !isAdmin && profile && onboarding === null) setOnboarding(needsOnboarding(user.id, profile));
+  }, [user, isAdmin, profile, onboarding]);
 
   useEffect(() => {
     if (loading) return;
@@ -53,6 +59,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   if (!user || (isAdmin && !onAdmin)) return <FullScreenSpinner />;
 
   if (isAdmin) return <div className="pt-safe pb-safe mx-auto min-h-dvh max-w-xl pb-8">{children}</div>;
+  if (onboarding === null) return <FullScreenSpinner />;
+  if (onboarding) return <Onboarding onDone={() => setOnboarding(false)} />;
   return (
     <div className="pt-safe pb-tabbar mx-auto min-h-dvh max-w-xl">
       {children}

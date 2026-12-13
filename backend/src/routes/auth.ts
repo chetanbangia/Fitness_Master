@@ -8,7 +8,15 @@ import { publicUser, requireUser, signToken } from "../auth.js";
 
 export const authRouter = Router();
 
-const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+// Slows down password guessing: only failed attempts count, so normal logins never hit it
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many attempts. Please wait 15 minutes and try again." },
+});
 
 export const passwordSchema = z.string().min(8, "must be at least 8 characters").max(200);
 

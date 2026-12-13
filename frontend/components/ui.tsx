@@ -178,7 +178,7 @@ export function Segmented<T extends string | number>({
   return (
     <div className={cx("flex rounded-[9px] bg-fill p-[2px]", className)}>
       {options.map((o) => (
-        <button
+        <button type="button"
           key={String(o.value)}
           onClick={() => onChange(o.value)}
           className={cx(
@@ -212,11 +212,11 @@ export function Stepper({
   const set = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v * 100) / 100)));
   return (
     <div className="flex items-center justify-between gap-4">
-      <button onClick={() => set(value - step)} className="pressable h-14 w-14 rounded-full bg-fill text-[28px] text-accent" aria-label="Decrease">
+      <button type="button" onClick={() => set(value - step)} className="pressable h-14 w-14 rounded-full bg-fill text-[28px] text-accent" aria-label="Decrease">
         −
       </button>
       <div className="text-center text-[40px] font-bold tabular-nums">{format ? format(value) : value}</div>
-      <button onClick={() => set(value + step)} className="pressable h-14 w-14 rounded-full bg-fill text-[28px] text-accent" aria-label="Increase">
+      <button type="button" onClick={() => set(value + step)} className="pressable h-14 w-14 rounded-full bg-fill text-[28px] text-accent" aria-label="Increase">
         +
       </button>
     </div>
@@ -235,7 +235,7 @@ export function Chips<T extends string>({
   return (
     <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
       {options.map((o) => (
-        <button
+        <button type="button"
           key={o.value}
           onClick={() => onChange(o.value)}
           className={cx(
@@ -252,7 +252,7 @@ export function Chips<T extends string>({
 
 export function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <button
+    <button type="button"
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
@@ -301,7 +301,7 @@ export function Sheet({
           <div className="h-[5px] w-9 rounded-full bg-ink2/40" />
         </div>
         <div className="flex items-center justify-between px-4 pt-2 pb-3">
-          <button onClick={onClose} className="w-20 text-left text-[17px] text-accent">
+          <button type="button" onClick={onClose} className="w-20 text-left text-[17px] text-accent">
             Cancel
           </button>
           <h3 className="text-[17px] font-semibold">{title}</h3>

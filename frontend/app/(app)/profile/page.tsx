@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, API_URL, type Profile } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { timeAgo } from "@/lib/date";
+import { bmiBand, bmiOf, healthyWeightRange } from "@/lib/meta";
 import { Button, ErrorText, Field, IconBadge, LargeTitle, List, Row, Section, Segmented, Sheet, TextInput, Toggle, useToast } from "@/components/ui";
 
 type Form = Record<"name" | "age" | "heightCm" | "weightKg" | "calorieGoal" | "stepGoal" | "waterGoalMl" | "sleepGoalHours", string> & {
@@ -98,7 +99,8 @@ export default function ProfilePage() {
     toast("New key created");
   };
 
-  const bmi = profile.heightCm && profile.weightKg ? profile.weightKg / (profile.heightCm / 100) ** 2 : null;
+  const bmi = bmiOf(profile.weightKg, profile.heightCm);
+  const healthy = profile.heightCm ? healthyWeightRange(profile.heightCm) : null;
 
   return (
     <div>
@@ -123,7 +125,7 @@ export default function ProfilePage() {
         </List>
       </Section>
 
-      <Section title="About you" footer={bmi ? `BMI ${bmi.toFixed(1)} (${bmi < 18.5 ? "underweight" : bmi < 23 ? "normal for Asian adults" : bmi < 27.5 ? "overweight" : "obese"} range)` : "Weight is used to estimate calories burned."}>
+      <Section title="About you" footer={bmi && healthy ? `BMI ${bmi.toFixed(1)}: ${bmiBand(bmi).label.toLowerCase()} (Asian adult cut-offs). Healthy weight for your height: ${healthy[0]}–${healthy[1]} kg.` : "Weight is used to estimate calories burned."}>
         <List>
           <Field label="Name" value={form.name} onChange={set("name")} />
           <Field label="Age" inputMode="numeric" placeholder="–" value={form.age} onChange={set("age")} suffix="yrs" />
