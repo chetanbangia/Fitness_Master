@@ -81,35 +81,48 @@ To try it on your iPhone over Wi-Fi, run `npm run dev -- -H 0.0.0.0` in `fronten
 
 ## Deploy
 
-Put this folder in a **GitHub repo** first; both Render and Vercel deploy from GitHub.
+The setup is free: the database on **Neon**, the API on **Render**, the web app on **Vercel**. All
+three deploy from this GitHub repo and redeploy on every push to `main`.
 
-### 1. Backend + database on Render
+### 1. Database on Neon (free)
+1. Sign up at neon.com → **New project**: Postgres 17, region **AWS Asia Pacific (Singapore)**.
+2. **Connect** → turn **Connection pooling off** and copy the connection string. It looks like
+   `postgresql://neondb_owner:…@ep-….ap-southeast-1.aws.neon.tech/neondb?sslmode=require`.
+3. If it ends with `&channel_binding=require`, remove that part, then add `&connect_timeout=15` (gives
+   the database time to wake up). Keep this string for step 2.
+
+Neon's free plan has 1 GB of storage (years of logs for a few people) and 100 compute hours a month.
+The database sleeps after 5 minutes without use and wakes in under a second, so it doesn't run out.
+
+### 2. API on Render (free)
 1. Render dashboard → **New → Blueprint** → choose the repo. It reads `render.yaml` and creates
-   **vitals-api** and the **vitals-db** Postgres database.
-2. When asked for `CORS_ORIGINS`, enter your Vercel URL (you can set it after step 2; any
-   `*.vercel.app` preview URL is also allowed once one Vercel URL is listed).
-3. Optional settings on the **vitals-api** service (Environment tab):
-   - `BOOTSTRAP_ACCOUNTS`: starting accounts, created on the next deploy if they don't exist yet.
-     One per line or separated by `;`, as `Name | email | password | admin`. Leave the password empty
-     for a Google-only account and leave off `| admin` for a normal member. Example:
-     `Admin | admin@example.com | <password> | admin; Chetan | <email> | <password>; Nilesh | <email> | <password>`. Existing accounts are never
-     changed, so passwords changed in the app stay changed. You can delete this variable after the first deploy.
-   - `GOOGLE_CLIENT_ID`: turns on "Continue with Google" (see below).
-4. On each deploy the API runs migrations, seeds the food/exercise lists and starts.
-   Check that `https://<your-api>.onrender.com/healthz` returns `{"ok":true}`.
+   **vitals-api** (free plan, Singapore).
+2. Fill in the values it asks for:
+   - `DATABASE_URL`: the Neon string from step 1.
+   - `CORS_ORIGINS`: your Vercel URL. Put `https://localhost` for now and change it after step 3.
+   - `BOOTSTRAP_ACCOUNTS`: the starting accounts, created if they don't exist yet. Separate accounts
+     with `;`, as `Name | email | password | admin`. Leave the password empty for a Google-only account
+     and leave off `| admin` for a normal member. Example:
+     `Admin | admin@example.com | <password> | admin; Chetan | <email> | <password>; Nilesh | <email> | <password>`.
+     Existing accounts are never changed, so passwords changed in the app stay changed.
+   - `GOOGLE_CLIENT_ID`: optional, turns on "Continue with Google" (see below). Leave it empty for now.
+3. The build installs, compiles, runs the database migrations and adds the food and exercise lists.
+   When it's live, `https://vitals-api-….onrender.com/healthz` returns `{"ok":true}`.
 
-> **Free vs paid on Render:** a free web service sleeps after ~15 min idle and takes up to a minute to wake,
-> which makes the iPhone Shortcut time out, and free Postgres databases expire. `render.yaml` therefore
-> uses the small paid plans. Check current prices at render.com/pricing. To stay free, you can use a free
-> Postgres from Neon or Supabase for `DATABASE_URL` instead.
+> **Free plan:** the API sleeps after ~15 minutes without requests and takes about a minute to wake,
+> so the first open of the day is slow and an iPhone sync can time out. To keep it awake, set the GitHub
+> repo variable `VITALS_API_URL` (Settings → Secrets and variables → Actions → Variables) to the API URL.
+> `.github/workflows/keep-awake.yml` then pings it every 10 minutes without touching the database.
+> Or switch the service to Render's Starter plan.
 
-### 2. Frontend on Vercel
+### 3. Web app on Vercel (free)
 1. Vercel → **Add New → Project** → import the repo.
-2. **Root Directory:** `frontend`.
-3. Environment variable `NEXT_PUBLIC_API_URL` = `https://<your-api>.onrender.com`.
-4. Deploy. Then go back to Render and set `CORS_ORIGINS` to the Vercel URL, e.g. `https://vitals-xyz.vercel.app`.
+2. **Root Directory:** `frontend` (Vercel detects Next.js).
+3. Environment variable `NEXT_PUBLIC_API_URL` = `https://vitals-api-….onrender.com` (no slash at the end).
+4. **Deploy**. Then go back to Render → vitals-api → Environment and set `CORS_ORIGINS` to the Vercel URL,
+   e.g. `https://vitals-xyz.vercel.app`. Vercel preview URLs (`*.vercel.app`) are allowed too.
 
-### 3. Google sign-in (optional)
+### 4. Google sign-in (optional)
 1. Go to console.cloud.google.com → create a project (any name).
 2. **APIs & Services → OAuth consent screen**: choose **External**, fill in app name and your email, and
    publish it (or add your friends' Gmails as test users).
@@ -123,13 +136,12 @@ To let someone new in: Admin → Users → **+ Add** → their name and Gmail �
 They open the app and tap **Continue with Google**. An account that already has a password links to Google
 automatically the first time its owner signs in with the same Gmail.
 
-### 4. First run
+### 5. First run
 1. Open the Vercel URL on your iPhone in **Safari** → **Share → Add to Home Screen**.
-2. Log in with an account from `BOOTSTRAP_ACCOUNTS`, or create your account right away
-   (the first account becomes the admin login). The admin dashboard is at `/admin`.
-3. Profile → fill in age, height, weight and goals.
-4. Add friends in Admin → Users → **+ Add**, or share an invite code from Admin → Invites.
-5. Set up the iPhone sync: see [shortcut/README.md](shortcut/README.md).
+2. Log in with an account from `BOOTSTRAP_ACCOUNTS`. The admin dashboard is at `/admin`.
+   Change any password you also used locally: Profile → Sign-in → Password.
+3. Each member fills in age, height, weight and gender on first login.
+4. Set up the iPhone sync: Profile → iPhone Fitness (see [shortcut/README.md](shortcut/README.md)).
 
 ## How the score works
 
