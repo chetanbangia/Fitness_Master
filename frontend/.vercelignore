@@ -1,0 +1,5 @@
+# Files the Vercel CLI must not upload
+node_modules
+.next
+.env*
+!.env.example
