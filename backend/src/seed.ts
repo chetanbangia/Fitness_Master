@@ -1,0 +1,173 @@
+/**
+ * Seeds the food and exercise lists. Safe to run many times (upserts by name).
+ * Values are approximate per unit (sources: IFCT 2017 / USDA, rounded).
+ */
+import { PrismaClient } from "@prisma/client";
+
+const prisma = new PrismaClient();
+
+// [name, unit, kcal, protein g, carbs g, fat g, category]
+const foods: [string, string, number, number, number, number, string][] = [
+  // Breads & grains
+  ["Roti / Chapati", "1 roti (40 g)", 120, 3.5, 20, 3, "Grains"],
+  ["Paratha (plain)", "1 paratha", 260, 5, 32, 12, "Grains"],
+  ["Aloo Paratha", "1 paratha", 300, 6, 40, 13, "Grains"],
+  ["Naan", "1 naan", 290, 9, 50, 6, "Grains"],
+  ["Puri", "1 puri", 100, 1.5, 11, 5.5, "Grains"],
+  ["White Rice (cooked)", "1 bowl (150 g)", 195, 4, 42, 0.5, "Grains"],
+  ["Brown Rice (cooked)", "1 bowl (150 g)", 165, 3.5, 34, 1.3, "Grains"],
+  ["Jeera Rice", "1 bowl (150 g)", 240, 4, 42, 6, "Grains"],
+  ["Biryani (chicken)", "1 plate (300 g)", 500, 25, 60, 18, "Grains"],
+  ["Veg Pulao", "1 bowl (200 g)", 280, 6, 45, 8, "Grains"],
+  ["Poha", "1 plate (200 g)", 270, 5, 45, 8, "Grains"],
+  ["Upma", "1 plate (200 g)", 250, 6, 38, 8, "Grains"],
+  ["Oats (cooked with milk)", "1 bowl", 250, 10, 38, 6, "Grains"],
+  ["Bread (white)", "1 slice", 70, 2.5, 13, 1, "Grains"],
+  ["Bread (brown)", "1 slice", 65, 3, 11, 1, "Grains"],
+  ["Cornflakes with milk", "1 bowl", 220, 7, 40, 4, "Grains"],
+  // South Indian
+  ["Idli", "1 idli", 60, 2, 12, 0.4, "South Indian"],
+  ["Plain Dosa", "1 dosa", 170, 4, 28, 5, "South Indian"],
+  ["Masala Dosa", "1 dosa", 360, 7, 50, 15, "South Indian"],
+  ["Vada (medu)", "1 vada", 140, 4, 14, 8, "South Indian"],
+  ["Sambar", "1 bowl (150 ml)", 130, 6, 18, 4, "South Indian"],
+  ["Coconut Chutney", "2 tbsp", 70, 1, 3, 6, "South Indian"],
+  ["Uttapam", "1 uttapam", 210, 6, 34, 6, "South Indian"],
+  // Dal & curries
+  ["Dal (toor/moong)", "1 bowl (150 ml)", 150, 9, 20, 4, "Dal & Curry"],
+  ["Dal Makhani", "1 bowl (150 g)", 280, 10, 25, 15, "Dal & Curry"],
+  ["Rajma", "1 bowl (150 g)", 210, 10, 30, 6, "Dal & Curry"],
+  ["Chole", "1 bowl (150 g)", 240, 10, 32, 8, "Dal & Curry"],
+  ["Paneer Butter Masala", "1 bowl (150 g)", 380, 14, 12, 30, "Dal & Curry"],
+  ["Palak Paneer", "1 bowl (150 g)", 270, 13, 10, 20, "Dal & Curry"],
+  ["Mixed Veg Sabzi", "1 bowl (150 g)", 150, 4, 15, 8, "Dal & Curry"],
+  ["Aloo Sabzi", "1 bowl (150 g)", 180, 3, 25, 8, "Dal & Curry"],
+  ["Bhindi Fry", "1 bowl (100 g)", 140, 2.5, 10, 10, "Dal & Curry"],
+  ["Kadhi", "1 bowl (150 ml)", 160, 5, 12, 10, "Dal & Curry"],
+  ["Chicken Curry", "1 bowl (150 g)", 300, 25, 8, 18, "Dal & Curry"],
+  ["Butter Chicken", "1 bowl (150 g)", 400, 25, 10, 28, "Dal & Curry"],
+  ["Mutton Curry", "1 bowl (150 g)", 360, 24, 6, 26, "Dal & Curry"],
+  ["Fish Curry", "1 bowl (150 g)", 240, 22, 6, 14, "Dal & Curry"],
+  ["Egg Curry", "1 bowl (2 eggs)", 260, 14, 8, 19, "Dal & Curry"],
+  // Protein
+  ["Boiled Egg", "1 egg", 78, 6, 0.6, 5, "Protein"],
+  ["Omelette (2 eggs)", "1 omelette", 200, 13, 2, 15, "Protein"],
+  ["Chicken Breast (grilled)", "100 g", 165, 31, 0, 3.6, "Protein"],
+  ["Tandoori Chicken", "2 pieces (200 g)", 300, 40, 5, 13, "Protein"],
+  ["Paneer (raw)", "100 g", 265, 18, 3, 20, "Protein"],
+  ["Soya Chunks (cooked)", "1 bowl (50 g dry)", 170, 26, 16, 0.3, "Protein"],
+  ["Whey Protein", "1 scoop (30 g)", 120, 24, 3, 1.5, "Protein"],
+  ["Sprouts Salad", "1 bowl", 120, 8, 18, 1, "Protein"],
+  // Dairy
+  ["Curd / Dahi", "1 bowl (150 g)", 90, 5, 7, 4.5, "Dairy"],
+  ["Raita", "1 bowl (150 g)", 110, 5, 8, 6, "Dairy"],
+  ["Milk (toned)", "1 glass (250 ml)", 145, 8, 12, 7.5, "Dairy"],
+  ["Lassi (sweet)", "1 glass (250 ml)", 220, 7, 35, 6, "Dairy"],
+  ["Buttermilk / Chaas", "1 glass (250 ml)", 40, 2, 4, 1.5, "Dairy"],
+  // Snacks & street food
+  ["Samosa", "1 samosa", 260, 4, 28, 15, "Snacks"],
+  ["Pakora", "5 pieces", 230, 5, 20, 14, "Snacks"],
+  ["Pav Bhaji", "1 plate (2 pav)", 450, 10, 60, 18, "Snacks"],
+  ["Vada Pav", "1 vada pav", 290, 6, 40, 12, "Snacks"],
+  ["Pani Puri", "6 puris", 210, 4, 32, 7, "Snacks"],
+  ["Bhel Puri", "1 plate", 250, 6, 40, 7, "Snacks"],
+  ["Dhokla", "2 pieces", 150, 6, 22, 4, "Snacks"],
+  ["Maggi / Instant Noodles", "1 pack", 350, 8, 50, 13, "Snacks"],
+  ["Chips", "1 small pack (50 g)", 270, 3, 27, 17, "Snacks"],
+  ["Namkeen / Bhujia", "1 handful (30 g)", 160, 4, 14, 10, "Snacks"],
+  ["Biscuits (Marie)", "2 biscuits", 60, 1, 10, 1.5, "Snacks"],
+  ["Peanuts (roasted)", "1 handful (30 g)", 170, 7.5, 5, 14, "Snacks"],
+  ["Almonds", "10 almonds", 70, 2.5, 2.5, 6, "Snacks"],
+  // Fast food
+  ["Pizza", "1 slice", 280, 12, 32, 11, "Fast Food"],
+  ["Burger (veg)", "1 burger", 350, 9, 45, 14, "Fast Food"],
+  ["Burger (chicken)", "1 burger", 420, 20, 40, 20, "Fast Food"],
+  ["French Fries", "1 medium", 340, 4, 44, 16, "Fast Food"],
+  ["Momos (steamed)", "6 pieces", 210, 9, 30, 6, "Fast Food"],
+  ["Chicken Roll / Kathi Roll", "1 roll", 400, 18, 42, 18, "Fast Food"],
+  ["Sandwich (veg grilled)", "1 sandwich", 280, 8, 36, 11, "Fast Food"],
+  // Fruit & veg
+  ["Banana", "1 medium", 105, 1.3, 27, 0.4, "Fruit"],
+  ["Apple", "1 medium", 95, 0.5, 25, 0.3, "Fruit"],
+  ["Orange", "1 medium", 62, 1.2, 15, 0.2, "Fruit"],
+  ["Mango", "1 cup (165 g)", 100, 1.4, 25, 0.6, "Fruit"],
+  ["Papaya", "1 cup (145 g)", 62, 0.7, 16, 0.4, "Fruit"],
+  ["Watermelon", "1 cup (150 g)", 45, 0.9, 11, 0.2, "Fruit"],
+  ["Green Salad", "1 bowl", 40, 1.5, 8, 0.3, "Vegetables"],
+  // Sweets
+  ["Gulab Jamun", "1 piece", 150, 2, 22, 6, "Sweets"],
+  ["Rasgulla", "1 piece", 120, 2, 25, 1.5, "Sweets"],
+  ["Jalebi", "2 pieces (50 g)", 200, 1.5, 30, 9, "Sweets"],
+  ["Kheer", "1 bowl (150 g)", 250, 6, 38, 8, "Sweets"],
+  ["Halwa (suji/gajar)", "1 bowl (100 g)", 300, 4, 40, 14, "Sweets"],
+  ["Ice Cream", "1 scoop (70 g)", 140, 2.5, 16, 7, "Sweets"],
+  ["Chocolate (milk)", "1 small bar (25 g)", 135, 2, 15, 8, "Sweets"],
+  // Drinks with calories (logged as food)
+  ["Tea with milk & sugar", "1 cup", 60, 1.5, 9, 1.8, "Beverages"],
+  ["Coffee with milk & sugar", "1 cup", 70, 2, 10, 2, "Beverages"],
+  ["Soft Drink (cola)", "1 can (330 ml)", 140, 0, 35, 0, "Beverages"],
+  ["Fresh Juice", "1 glass (250 ml)", 115, 1, 27, 0.3, "Beverages"],
+  ["Beer (calories)", "1 pint (500 ml)", 215, 2, 18, 0, "Beverages"],
+  ["Whisky (calories)", "1 peg (30 ml)", 70, 0, 0, 0, "Beverages"],
+];
+
+// [name, MET, category] — MET values from the Compendium of Physical Activities
+const exercises: [string, number, string][] = [
+  ["Walking (moderate pace)", 3.5, "Cardio"],
+  ["Brisk Walking", 4.3, "Cardio"],
+  ["Running (8 km/h)", 8.3, "Cardio"],
+  ["Running (10 km/h)", 9.8, "Cardio"],
+  ["Treadmill", 7, "Cardio"],
+  ["Cycling (outdoor)", 7.5, "Cardio"],
+  ["Stationary Bike", 6.8, "Cardio"],
+  ["Elliptical / Cross Trainer", 5, "Cardio"],
+  ["Stair Climber", 9, "Cardio"],
+  ["Rowing Machine", 7, "Cardio"],
+  ["Skipping Rope", 11, "Cardio"],
+  ["Swimming", 7, "Cardio"],
+  ["HIIT", 8, "Cardio"],
+  ["Weight Training (general)", 5, "Strength"],
+  ["Chest & Triceps", 5, "Strength"],
+  ["Back & Biceps", 5, "Strength"],
+  ["Legs", 6, "Strength"],
+  ["Shoulders", 5, "Strength"],
+  ["Full Body Workout", 6, "Strength"],
+  ["Deadlift / Powerlifting", 6, "Strength"],
+  ["Bodyweight (push-ups, squats)", 3.8, "Strength"],
+  ["CrossFit", 8, "Strength"],
+  ["Core / Abs", 3.8, "Strength"],
+  ["Yoga", 2.5, "Flexibility"],
+  ["Power Yoga", 4, "Flexibility"],
+  ["Stretching", 2.3, "Flexibility"],
+  ["Pilates", 3, "Flexibility"],
+  ["Cricket", 4.8, "Sports"],
+  ["Football", 7, "Sports"],
+  ["Badminton", 5.5, "Sports"],
+  ["Tennis", 7.3, "Sports"],
+  ["Basketball", 6.5, "Sports"],
+  ["Table Tennis", 4, "Sports"],
+  ["Volleyball", 4, "Sports"],
+  ["Dancing / Zumba", 6.5, "Sports"],
+  ["Hiking / Trekking", 6, "Outdoor"],
+];
+
+async function main() {
+  for (const [name, unit, calories, protein, carbs, fat, category] of foods) {
+    await prisma.foodItem.upsert({
+      where: { name },
+      create: { name, unit, calories, protein, carbs, fat, category },
+      update: {},
+    });
+  }
+  for (const [name, met, category] of exercises) {
+    await prisma.exercise.upsert({ where: { name }, create: { name, met, category }, update: {} });
+  }
+  console.log(`Seeded ${foods.length} foods and ${exercises.length} exercises`);
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());

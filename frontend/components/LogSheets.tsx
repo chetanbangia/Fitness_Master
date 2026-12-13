@@ -1,0 +1,490 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { api, type Checkin, type Exercise, type FoodItem } from "@/lib/api";
+import { Button, Chips, cx, ErrorText, Field, List, Row, Segmented, Sheet, Stepper, TextInput, useToast } from "./ui";
+
+export type LogKind = "food" | "drink" | "alcohol" | "smoking" | "exercise" | "other" | "checkin";
+
+export const KINDS: { kind: LogKind; label: string; emoji: string; color: string }[] = [
+  { kind: "food", label: "Food", emoji: "🍽️", color: "#ff9f0a33" },
+  { kind: "drink", label: "Drink", emoji: "💧", color: "#0a84ff33" },
+  { kind: "exercise", label: "Workout", emoji: "🏋️", color: "#30d15833" },
+  { kind: "checkin", label: "Sleep & Mood", emoji: "😴", color: "#5e5ce633" },
+  { kind: "alcohol", label: "Alcohol", emoji: "🥃", color: "#bf5af233" },
+  { kind: "smoking", label: "Smoking", emoji: "🚬", color: "#8e8e9333" },
+  { kind: "other", label: "Other", emoji: "✨", color: "#64d2ff33" },
+];
+
+// Cached master lists (they rarely change)
+let foodCache: FoodItem[] | null = null;
+let exerciseCache: Exercise[] | null = null;
+
+export function LogSheet({
+  kind,
+  date,
+  checkin,
+  onClose,
+  onSaved,
+}: {
+  kind: LogKind | null;
+  date: string;
+  checkin?: Checkin | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const meta = KINDS.find((k) => k.kind === kind);
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => setError(""), [kind]);
+
+  const save = async (path: string, body: object, method = "POST") => {
+    setBusy(true);
+    setError("");
+    try {
+      await api(path, { method, body: { date, ...body } });
+      toast("Saved");
+      onSaved();
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const props = { save, busy, error };
+  return (
+    <Sheet open={!!kind} onClose={onClose} title={meta ? `${meta.emoji} ${meta.label}` : ""}>
+      {kind === "food" && <FoodForm {...props} />}
+      {kind === "drink" && <DrinkForm {...props} />}
+      {kind === "alcohol" && <AlcoholForm {...props} />}
+      {kind === "smoking" && <SmokingForm {...props} />}
+      {kind === "exercise" && <ExerciseForm {...props} />}
+      {kind === "other" && <OtherForm {...props} />}
+      {kind === "checkin" && <CheckinForm {...props} initial={checkin ?? null} />}
+    </Sheet>
+  );
+}
+
+type FormProps = { save: (path: string, body: object, method?: string) => Promise<void>; busy: boolean; error: string };
+
+function SaveButton({ busy, onClick, disabled, children = "Add" }: { busy: boolean; onClick: () => void; disabled?: boolean; children?: React.ReactNode }) {
+  return (
+    <Button className="mt-5 w-full" loading={busy} disabled={disabled} onClick={onClick}>
+      {children}
+    </Button>
+  );
+}
+
+function Label({ children }: { children: React.ReactNode }) {
+  return <p className="mt-5 mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-ink2">{children}</p>;
+}
+
+const num = (s: string) => (s.trim() === "" ? undefined : Number(s));
+
+// ---------- Food ----------
+
+function defaultMeal() {
+  const h = new Date().getHours();
+  if (h < 11) return "breakfast";
+  if (h < 16) return "lunch";
+  if (h < 19) return "snack";
+  return "dinner";
+}
+
+function FoodForm({ save, busy, error }: FormProps) {
+  const [foods, setFoods] = useState<FoodItem[]>(foodCache ?? []);
+  const [meal, setMeal] = useState(defaultMeal());
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState<FoodItem | null>(null);
+  const [qty, setQty] = useState(1);
+  const [custom, setCustom] = useState(false);
+  const [c, setC] = useState({ name: "", calories: "", protein: "" });
+
+  useEffect(() => {
+    if (foodCache) return;
+    api<{ foods: FoodItem[] }>("/catalog/foods").then((r) => {
+      foodCache = r.foods;
+      setFoods(r.foods);
+    });
+  }, []);
+
+  const results = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return (s ? foods.filter((f) => f.name.toLowerCase().includes(s)) : foods).slice(0, 40);
+  }, [foods, q]);
+
+  return (
+    <div>
+      <Chips
+        value={meal}
+        onChange={setMeal}
+        options={[
+          { value: "breakfast", label: "Breakfast" },
+          { value: "lunch", label: "Lunch" },
+          { value: "snack", label: "Snack" },
+          { value: "dinner", label: "Dinner" },
+        ]}
+      />
+
+      {custom ? (
+        <>
+          <Label>Custom food</Label>
+          <List>
+            <Field label="Name" placeholder="e.g. Home thali" value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} />
+            <Field label="Calories" suffix="kcal" inputMode="numeric" placeholder="0" value={c.calories} onChange={(e) => setC({ ...c, calories: e.target.value })} />
+            <Field label="Protein" suffix="g" inputMode="decimal" placeholder="optional" value={c.protein} onChange={(e) => setC({ ...c, protein: e.target.value })} />
+          </List>
+          <button className="mt-3 px-1 text-[15px] text-accent" onClick={() => setCustom(false)}>
+            ← Pick from food list
+          </button>
+          <ErrorText>{error}</ErrorText>
+          <SaveButton
+            busy={busy}
+            disabled={!c.name || !c.calories}
+            onClick={() => save("/logs/food", { meal, name: c.name, quantity: 1, calories: Number(c.calories), protein: num(c.protein) })}
+          />
+        </>
+      ) : picked ? (
+        <>
+          <Label>{picked.name}</Label>
+          <div className="rounded-2xl bg-card p-5">
+            <Stepper value={qty} onChange={setQty} step={0.5} min={0.5} max={20} format={(v) => `${v}×`} />
+            <p className="mt-2 text-center text-[15px] text-ink2">{picked.unit}</p>
+            <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+              <Stat label="kcal" value={Math.round(picked.calories * qty)} />
+              <Stat label="protein" value={`${Math.round(picked.protein * qty)} g`} />
+              <Stat label="carbs" value={`${Math.round(picked.carbs * qty)} g`} />
+            </div>
+          </div>
+          <button className="mt-3 px-1 text-[15px] text-accent" onClick={() => setPicked(null)}>
+            ← Choose another food
+          </button>
+          <ErrorText>{error}</ErrorText>
+          <SaveButton busy={busy} onClick={() => save("/logs/food", { meal, foodItemId: picked.id, quantity: qty })} />
+        </>
+      ) : (
+        <>
+          <div className="mt-4">
+            <TextInput placeholder="🔍  Search food (roti, dal, biryani…)" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <div className="mt-3">
+            <List>
+              {results.map((f) => (
+                <Row
+                  key={f.id}
+                  label={f.name}
+                  detail={`${f.unit} · ${f.calories} kcal`}
+                  chevron
+                  onClick={() => {
+                    setPicked(f);
+                    setQty(1);
+                  }}
+                />
+              ))}
+              <Row label={<span className="text-accent">+ Add custom food{q ? ` "${q}"` : ""}</span>} onClick={() => { setCustom(true); setC({ ...c, name: q }); }} />
+            </List>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="rounded-xl bg-fill py-2">
+      <div className="text-[17px] font-semibold tabular-nums">{value}</div>
+      <div className="text-[12px] text-ink2">{label}</div>
+    </div>
+  );
+}
+
+// ---------- Drink ----------
+
+function DrinkForm({ save, busy, error }: FormProps) {
+  const [type, setType] = useState("water");
+  const [ml, setMl] = useState(250);
+  return (
+    <div>
+      <Chips
+        value={type}
+        onChange={setType}
+        options={[
+          { value: "water", label: "💧 Water" },
+          { value: "tea", label: "🍵 Tea" },
+          { value: "coffee", label: "☕ Coffee" },
+          { value: "milk", label: "🥛 Milk" },
+          { value: "juice", label: "🧃 Juice" },
+          { value: "soft_drink", label: "🥤 Soft drink" },
+          { value: "other", label: "Other" },
+        ]}
+      />
+      <div className="mt-5 rounded-2xl bg-card p-5">
+        <Stepper value={ml} onChange={setMl} step={50} min={50} max={3000} format={(v) => `${v} ml`} />
+        <div className="mt-4 grid grid-cols-4 gap-2">
+          {[150, 250, 500, 1000].map((v) => (
+            <button key={v} onClick={() => setMl(v)} className={cx("pressable rounded-xl py-2 text-[15px] font-medium", ml === v ? "bg-accent text-white" : "bg-fill")}>
+              {v >= 1000 ? `${v / 1000} L` : v}
+            </button>
+          ))}
+        </div>
+      </div>
+      <ErrorText>{error}</ErrorText>
+      <SaveButton busy={busy} onClick={() => save("/logs/drink", { type, quantityMl: ml })} />
+    </div>
+  );
+}
+
+// ---------- Alcohol ----------
+
+const ALCOHOL: Record<string, { label: string; abv: number; sizes: number[]; unit: string }> = {
+  whisky: { label: "🥃 Whisky", abv: 42.8, sizes: [30, 60], unit: "peg" },
+  rum: { label: "Rum", abv: 42.8, sizes: [30, 60], unit: "peg" },
+  vodka: { label: "Vodka", abv: 42.8, sizes: [30, 60], unit: "peg" },
+  gin: { label: "Gin", abv: 42.8, sizes: [30, 60], unit: "peg" },
+  brandy: { label: "Brandy", abv: 42.8, sizes: [30, 60], unit: "peg" },
+  beer: { label: "🍺 Beer", abv: 5, sizes: [330, 500, 650], unit: "bottle/can" },
+  wine: { label: "🍷 Wine", abv: 12.5, sizes: [150, 750], unit: "glass" },
+  other: { label: "Other", abv: 40, sizes: [30, 60], unit: "drink" },
+};
+
+function AlcoholForm({ save, busy, error }: FormProps) {
+  const [type, setType] = useState("whisky");
+  const [pegs, setPegs] = useState(1);
+  const [pegMl, setPegMl] = useState(30);
+  const [abv, setAbv] = useState("42.8");
+  const cfg = ALCOHOL[type];
+  const sd = (pegs * pegMl * (Number(abv) / 100) * 0.789) / 10;
+
+  const pickType = (t: string) => {
+    setType(t);
+    setPegMl(ALCOHOL[t].sizes[0]);
+    setAbv(String(ALCOHOL[t].abv));
+  };
+
+  return (
+    <div>
+      <Chips value={type} onChange={pickType} options={Object.entries(ALCOHOL).map(([value, v]) => ({ value, label: v.label }))} />
+      <Label>Size of one {cfg.unit}</Label>
+      <Segmented
+        value={pegMl}
+        onChange={setPegMl}
+        options={cfg.sizes.map((s) => ({ value: s, label: cfg.unit === "peg" ? `${s} ml${s === 30 ? " (small)" : " (large)"}` : `${s} ml` }))}
+      />
+      <Label>How many</Label>
+      <div className="rounded-2xl bg-card p-5">
+        <Stepper value={pegs} onChange={setPegs} step={type === "beer" || type === "wine" ? 1 : 0.5} min={0.5} max={30} format={(v) => `${v}`} />
+        <p className="mt-2 text-center text-[15px] text-ink2">
+          {cfg.unit}
+          {pegs !== 1 ? "s" : ""} · {Math.round(pegs * pegMl)} ml total
+        </p>
+      </div>
+      <div className="mt-3">
+        <List>
+          <Field label="Alcohol %" suffix="% ABV" inputMode="decimal" value={abv} onChange={(e) => setAbv(e.target.value)} />
+        </List>
+      </div>
+      <p className="mt-3 px-1 text-[15px] text-ink2">
+        = <span className="font-semibold text-ink">{sd.toFixed(1)} standard drinks</span> ({Math.round(sd * 10)} g pure alcohol)
+      </p>
+      <ErrorText>{error}</ErrorText>
+      <SaveButton busy={busy} disabled={!Number(abv)} onClick={() => save("/logs/alcohol", { drinkType: type, pegs, pegMl, abv: Number(abv) })} />
+    </div>
+  );
+}
+
+// ---------- Smoking ----------
+
+function SmokingForm({ save, busy, error }: FormProps) {
+  const [type, setType] = useState("cigarette");
+  const [count, setCount] = useState(1);
+  return (
+    <div>
+      <Chips
+        value={type}
+        onChange={setType}
+        options={[
+          { value: "cigarette", label: "🚬 Cigarette" },
+          { value: "bidi", label: "Bidi" },
+          { value: "vape", label: "Vape session" },
+          { value: "hookah", label: "Hookah" },
+          { value: "other", label: "Other" },
+        ]}
+      />
+      <div className="mt-5 rounded-2xl bg-card p-5">
+        <Stepper value={count} onChange={setCount} min={1} max={60} />
+        <p className="mt-2 text-center text-[15px] text-ink2">{type === "cigarette" ? "cigarettes" : "count"}</p>
+      </div>
+      <ErrorText>{error}</ErrorText>
+      <SaveButton busy={busy} onClick={() => save("/logs/smoking", { type, count })} />
+    </div>
+  );
+}
+
+// ---------- Exercise ----------
+
+function ExerciseForm({ save, busy, error }: FormProps) {
+  const [list, setList] = useState<Exercise[]>(exerciseCache ?? []);
+  const [cat, setCat] = useState("Strength");
+  const [picked, setPicked] = useState<Exercise | null>(null);
+  const [customName, setCustomName] = useState("");
+  const [custom, setCustom] = useState(false);
+  const [duration, setDuration] = useState(45);
+  const [intensity, setIntensity] = useState<"low" | "moderate" | "high">("moderate");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    if (exerciseCache) return;
+    api<{ exercises: Exercise[] }>("/catalog/exercises").then((r) => {
+      exerciseCache = r.exercises;
+      setList(r.exercises);
+    });
+  }, []);
+
+  const cats = [...new Set(list.map((e) => e.category))];
+
+  if (!picked && !custom) {
+    return (
+      <div>
+        <Chips value={cat} onChange={setCat} options={cats.map((c) => ({ value: c, label: c }))} />
+        <div className="mt-4">
+          <List>
+            {list
+              .filter((e) => e.category === cat)
+              .map((e) => (
+                <Row key={e.id} label={e.name} chevron onClick={() => setPicked(e)} />
+              ))}
+            <Row label={<span className="text-accent">+ Something else</span>} onClick={() => setCustom(true)} />
+          </List>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {custom ? (
+        <List>
+          <Field label="Activity" placeholder="e.g. Kabaddi" value={customName} onChange={(e) => setCustomName(e.target.value)} />
+        </List>
+      ) : (
+        <p className="px-1 text-[20px] font-semibold">{picked!.name}</p>
+      )}
+      <button className="mt-2 px-1 text-[15px] text-accent" onClick={() => { setPicked(null); setCustom(false); }}>
+        ← Change exercise
+      </button>
+      <Label>Duration</Label>
+      <div className="rounded-2xl bg-card p-5">
+        <Stepper value={duration} onChange={setDuration} step={5} min={5} max={300} format={(v) => `${v} min`} />
+        <div className="mt-4 grid grid-cols-5 gap-2">
+          {[15, 30, 45, 60, 90].map((v) => (
+            <button key={v} onClick={() => setDuration(v)} className={cx("pressable rounded-xl py-2 text-[15px] font-medium", duration === v ? "bg-accent text-white" : "bg-fill")}>
+              {v}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Label>Intensity</Label>
+      <Segmented
+        value={intensity}
+        onChange={setIntensity}
+        options={[
+          { value: "low", label: "Easy" },
+          { value: "moderate", label: "Moderate" },
+          { value: "high", label: "Hard" },
+        ]}
+      />
+      <div className="mt-4">
+        <TextInput placeholder="Notes (sets, reps, PRs…)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </div>
+      <ErrorText>{error}</ErrorText>
+      <SaveButton
+        busy={busy}
+        disabled={custom && !customName.trim()}
+        onClick={() =>
+          save("/logs/exercise", {
+            exerciseId: picked?.id,
+            name: custom ? customName : undefined,
+            durationMin: duration,
+            intensity,
+            notes: notes || undefined,
+          })
+        }
+      />
+    </div>
+  );
+}
+
+// ---------- Other ----------
+
+function OtherForm({ save, busy, error }: FormProps) {
+  const [name, setName] = useState("");
+  const [duration, setDuration] = useState("");
+  const [notes, setNotes] = useState("");
+  return (
+    <div>
+      <p className="px-1 pb-3 text-[15px] text-ink2">Meditation, a long drive, late-night work, a party… anything worth noting.</p>
+      <List>
+        <Field label="Activity" placeholder="e.g. Meditation" value={name} onChange={(e) => setName(e.target.value)} />
+        <Field label="Duration" suffix="min" inputMode="numeric" placeholder="optional" value={duration} onChange={(e) => setDuration(e.target.value)} />
+        <Field label="Notes" placeholder="optional" value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </List>
+      <ErrorText>{error}</ErrorText>
+      <SaveButton busy={busy} disabled={!name.trim()} onClick={() => save("/logs/other", { name, durationMin: num(duration), notes: notes || undefined })} />
+    </div>
+  );
+}
+
+// ---------- Daily check-in ----------
+
+const MOODS = ["😫", "😕", "😐", "🙂", "😄"];
+const STRESS = ["😌", "🙂", "😐", "😟", "🤯"];
+
+function CheckinForm({ save, busy, error, initial }: FormProps & { initial: Checkin | null }) {
+  const [sleep, setSleep] = useState(initial?.sleepHours ?? 7);
+  const [mood, setMood] = useState<number | null>(initial?.mood ?? null);
+  const [stress, setStress] = useState<number | null>(initial?.stress ?? null);
+  const [weight, setWeight] = useState(initial?.weightKg != null ? String(initial.weightKg) : "");
+
+  return (
+    <div>
+      <Label>Sleep last night</Label>
+      <div className="rounded-2xl bg-card p-5">
+        <Stepper value={sleep} onChange={setSleep} step={0.5} min={0} max={16} format={(v) => `${v} h`} />
+      </div>
+      <Label>Mood</Label>
+      <EmojiScale options={MOODS} value={mood} onChange={setMood} />
+      <Label>Stress</Label>
+      <EmojiScale options={STRESS} value={stress} onChange={setStress} />
+      <Label>Body</Label>
+      <List>
+        <Field label="Weight" suffix="kg" inputMode="decimal" placeholder="optional" value={weight} onChange={(e) => setWeight(e.target.value)} />
+      </List>
+      <ErrorText>{error}</ErrorText>
+      <SaveButton busy={busy} onClick={() => save("/logs/checkin", { sleepHours: sleep, mood, stress, weightKg: num(weight) ?? null }, "PUT")}>
+        Save
+      </SaveButton>
+    </div>
+  );
+}
+
+function EmojiScale({ options, value, onChange }: { options: string[]; value: number | null; onChange: (v: number) => void }) {
+  return (
+    <div className="grid grid-cols-5 gap-2">
+      {options.map((e, i) => (
+        <button
+          key={i}
+          onClick={() => onChange(i + 1)}
+          className={cx("pressable rounded-2xl py-3 text-[30px]", value === i + 1 ? "bg-accent/20 ring-2 ring-accent" : "bg-card")}
+          aria-label={`${i + 1} of 5`}
+        >
+          {e}
+        </button>
+      ))}
+    </div>
+  );
+}

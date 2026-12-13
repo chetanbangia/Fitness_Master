@@ -1,0 +1,46 @@
+import express from "express";
+import cors from "cors";
+import { config, errorHandler, prisma } from "./lib.js";
+import { authRouter, meRouter } from "./routes/auth.js";
+import { logsRouter } from "./routes/logs.js";
+import { analysisRouter } from "./routes/analysis.js";
+import { healthRouter } from "./routes/health.js";
+import { catalogRouter } from "./routes/catalog.js";
+import { adminRouter } from "./routes/admin.js";
+
+const app = express();
+app.set("trust proxy", 1); // Render sits behind a proxy (needed for rate limiting)
+
+app.use(
+  cors({
+    origin(origin, cb) {
+      // Allow non-browser clients (iOS Shortcuts, curl) which send no Origin
+      if (!origin || config.corsOrigins.includes(origin) || config.corsOrigins.includes("*")) return cb(null, true);
+      // Vercel preview deployments
+      if (config.corsOrigins.some((o) => o.endsWith(".vercel.app")) && /\.vercel\.app$/.test(new URL(origin).hostname)) {
+        return cb(null, true);
+      }
+      cb(null, false);
+    },
+  }),
+);
+app.use(express.json({ limit: "5mb" })); // Health Auto Export payloads can be large
+
+app.get("/", (_req, res) => res.json({ name: "health-tracker-api", ok: true }));
+app.get("/healthz", async (_req, res) => {
+  await prisma.$queryRaw`SELECT 1`;
+  res.json({ ok: true });
+});
+
+app.use("/auth", authRouter);
+app.use("/me", meRouter);
+app.use("/logs", logsRouter);
+app.use("/analysis", analysisRouter);
+app.use("/health", healthRouter);
+app.use("/catalog", catalogRouter);
+app.use("/admin", adminRouter);
+
+app.use((_req, res) => res.status(404).json({ error: "Not found" }));
+app.use(errorHandler);
+
+app.listen(config.port, () => console.log(`API listening on :${config.port}`));

@@ -1,0 +1,213 @@
+import { Router } from "express";
+import bcrypt from "bcryptjs";
+import crypto from "node:crypto";
+import { z } from "zod";
+import { addDays, ah, formatDay, HttpError, newApiKey, newInviteCode, parseDay, prisma } from "../lib.js";
+import { publicUser, requireAdmin, requireUser } from "../auth.js";
+import { analyze } from "../analysis.js";
+import { getDay } from "./logs.js";
+import { parseRange } from "./analysis.js";
+
+export const adminRouter = Router();
+adminRouter.use(requireUser, requireAdmin);
+
+const LOG_TABLES = ["foodLog", "drinkLog", "alcoholLog", "smokingLog", "exerciseLog", "otherActivity"] as const;
+
+/** Most recent date the user logged anything (manual logs only). */
+async function lastLogDates(userIds: string[]) {
+  const result = new Map<string, string>();
+  for (const t of LOG_TABLES) {
+    const rows = await (prisma[t] as any).groupBy({
+      by: ["userId"],
+      where: { userId: { in: userIds } },
+      _max: { date: true },
+    });
+    for (const r of rows as { userId: string; _max: { date: Date | null } }[]) {
+      if (!r._max.date) continue;
+      const d = formatDay(r._max.date);
+      if (!result.has(r.userId) || result.get(r.userId)! < d) result.set(r.userId, d);
+    }
+  }
+  return result;
+}
+
+adminRouter.get(
+  "/stats",
+  ah(async (_req, res) => {
+    const today = parseDay(formatDay(new Date()));
+    const weekAgo = addDays(today, -6);
+    const [users, activeUsers, admins, openInvites, foods, exercises] = await Promise.all([
+      prisma.user.count(),
+      prisma.user.count({ where: { active: true } }),
+      prisma.user.count({ where: { role: "ADMIN" } }),
+      prisma.invite.count({ where: { usedById: null } }),
+      prisma.foodItem.count(),
+      prisma.exercise.count(),
+    ]);
+    const allUsers = await prisma.user.findMany({ select: { id: true, lastSyncAt: true } });
+    const last = await lastLogDates(allUsers.map((u) => u.id));
+    const loggedToday = [...last.values()].filter((d) => d === formatDay(today)).length;
+    const loggedThisWeek = [...last.values()].filter((d) => d >= formatDay(weekAgo)).length;
+    const syncingIphone = allUsers.filter((u) => u.lastSyncAt && u.lastSyncAt >= weekAgo).length;
+    const entriesThisWeek = (
+      await Promise.all(LOG_TABLES.map((t) => (prisma[t] as any).count({ where: { date: { gte: weekAgo } } }) as Promise<number>))
+    ).reduce((a, b) => a + b, 0);
+
+    res.json({ users, activeUsers, admins, openInvites, foods, exercises, loggedToday, loggedThisWeek, syncingIphone, entriesThisWeek });
+  }),
+);
+
+adminRouter.get(
+  "/users",
+  ah(async (_req, res) => {
+    const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" }, include: { profile: true } });
+    const last = await lastLogDates(users.map((u) => u.id));
+    res.json({
+      users: users.map((u) => ({
+        ...publicUser(u),
+        shareWithAdmin: u.profile?.shareWithAdmin ?? true,
+        lastLogDate: last.get(u.id) ?? null,
+      })),
+    });
+  }),
+);
+
+adminRouter.get(
+  "/users/:id",
+  ah(async (req, res) => {
+    const u = await prisma.user.findUnique({
+      where: { id: String(req.params.id) },
+      include: { profile: true, inviteUsed: { include: { createdBy: { select: { name: true } } } } },
+    });
+    if (!u) throw new HttpError(404, "User not found");
+    const last = await lastLogDates([u.id]);
+    const counts = Object.fromEntries(
+      await Promise.all(LOG_TABLES.map(async (t) => [t, await (prisma[t] as any).count({ where: { userId: u.id } })])),
+    );
+    res.json({
+      user: { ...publicUser(u), lastLogDate: last.get(u.id) ?? null },
+      profile: u.profile,
+      invitedBy: u.inviteUsed?.createdBy.name ?? null,
+      counts,
+    });
+  }),
+);
+
+/** A user's health analysis: only if they allow sharing with the admin. */
+async function assertShared(userId: string) {
+  const p = await prisma.profile.findUnique({ where: { userId } });
+  if (p && !p.shareWithAdmin) throw new HttpError(403, "This user has turned off sharing their health data with the admin");
+}
+
+adminRouter.get(
+  "/users/:id/summary",
+  ah(async (req, res) => {
+    const id = String(req.params.id);
+    await assertShared(id);
+    const { days, end } = parseRange(req.query);
+    res.json(await analyze(id, end, days));
+  }),
+);
+
+adminRouter.get(
+  "/users/:id/day",
+  ah(async (req, res) => {
+    const id = String(req.params.id);
+    await assertShared(id);
+    res.json(await getDay(id, String(req.query.date ?? formatDay(new Date()))));
+  }),
+);
+
+const updateSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  email: z.string().trim().toLowerCase().email().optional(),
+  role: z.enum(["USER", "ADMIN"]).optional(),
+  active: z.boolean().optional(),
+});
+
+adminRouter.patch(
+  "/users/:id",
+  ah(async (req, res) => {
+    const id = String(req.params.id);
+    const body = updateSchema.parse(req.body);
+    if (id === req.user!.id && (body.role === "USER" || body.active === false)) {
+      throw new HttpError(400, "You can't demote or disable your own account");
+    }
+    if (body.email) {
+      const other = await prisma.user.findUnique({ where: { email: body.email } });
+      if (other && other.id !== id) throw new HttpError(409, "Email already in use");
+    }
+    const u = await prisma.user.update({ where: { id }, data: body });
+    res.json({ user: publicUser(u) });
+  }),
+);
+
+adminRouter.post(
+  "/users/:id/reset-password",
+  ah(async (req, res) => {
+    const temp = crypto.randomBytes(6).toString("base64url");
+    await prisma.user.update({
+      where: { id: String(req.params.id) },
+      data: { passwordHash: await bcrypt.hash(temp, 10) },
+    });
+    res.json({ temporaryPassword: temp });
+  }),
+);
+
+adminRouter.post(
+  "/users/:id/regenerate-key",
+  ah(async (req, res) => {
+    await prisma.user.update({ where: { id: String(req.params.id) }, data: { apiKey: newApiKey() } });
+    res.json({ ok: true });
+  }),
+);
+
+adminRouter.delete(
+  "/users/:id",
+  ah(async (req, res) => {
+    const id = String(req.params.id);
+    if (id === req.user!.id) throw new HttpError(400, "You can't delete your own account");
+    await prisma.user.delete({ where: { id } });
+    res.json({ ok: true });
+  }),
+);
+
+// ---------- Invites ----------
+
+adminRouter.get(
+  "/invites",
+  ah(async (_req, res) => {
+    const invites = await prisma.invite.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { usedBy: { select: { name: true, email: true } }, createdBy: { select: { name: true } } },
+    });
+    res.json({ invites });
+  }),
+);
+
+adminRouter.post(
+  "/invites",
+  ah(async (req, res) => {
+    const body = z
+      .object({ note: z.string().trim().max(80).optional(), expiresInDays: z.number().int().min(1).max(365).optional() })
+      .parse(req.body ?? {});
+    const invite = await prisma.invite.create({
+      data: {
+        code: newInviteCode(),
+        note: body.note || null,
+        createdById: req.user!.id,
+        expiresAt: body.expiresInDays ? addDays(new Date(), body.expiresInDays) : null,
+      },
+    });
+    res.status(201).json({ invite });
+  }),
+);
+
+adminRouter.delete(
+  "/invites/:code",
+  ah(async (req, res) => {
+    const r = await prisma.invite.deleteMany({ where: { code: String(req.params.code), usedById: null } });
+    if (r.count === 0) throw new HttpError(400, "Invite not found or already used");
+    res.json({ ok: true });
+  }),
+);

@@ -1,0 +1,203 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         Role      @default(USER)
+  active       Boolean   @default(true)
+  apiKey       String    @unique
+  createdAt    DateTime  @default(now())
+  lastLoginAt  DateTime?
+  lastSyncAt   DateTime?
+
+  profile         Profile?
+  foodLogs        FoodLog[]
+  drinkLogs       DrinkLog[]
+  alcoholLogs     AlcoholLog[]
+  smokingLogs     SmokingLog[]
+  exerciseLogs    ExerciseLog[]
+  otherActivities OtherActivity[]
+  checkins        Checkin[]
+  healthMetrics   HealthMetric[]
+  invitesCreated  Invite[]        @relation("InviteCreator")
+  inviteUsed      Invite?         @relation("InviteUser")
+}
+
+model Profile {
+  userId         String  @id
+  user           User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  age            Int?
+  gender         String?
+  heightCm       Float?
+  weightKg       Float?
+  calorieGoal    Int     @default(2000)
+  stepGoal       Int     @default(8000)
+  waterGoalMl    Int     @default(2500)
+  sleepGoalHours Float   @default(7.5)
+  shareWithAdmin Boolean @default(true)
+}
+
+model Invite {
+  code        String    @id
+  note        String?
+  createdById String
+  createdBy   User      @relation("InviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  usedById    String?   @unique
+  usedBy      User?     @relation("InviteUser", fields: [usedById], references: [id], onDelete: SetNull)
+  usedAt      DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+// ---------- Master lists (managed by admin) ----------
+
+model FoodItem {
+  id       Int     @id @default(autoincrement())
+  name     String  @unique
+  unit     String // e.g. "1 roti", "100 g", "1 bowl"
+  calories Float
+  protein  Float   @default(0)
+  carbs    Float   @default(0)
+  fat      Float   @default(0)
+  category String?
+}
+
+model Exercise {
+  id       Int    @id @default(autoincrement())
+  name     String @unique
+  met      Float
+  category String
+}
+
+// ---------- Daily logs ----------
+
+model FoodLog {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date       DateTime @db.Date
+  meal       String // breakfast | lunch | dinner | snack
+  foodItemId Int?
+  name       String
+  quantity   Float
+  unit       String
+  calories   Float
+  protein    Float    @default(0)
+  carbs      Float    @default(0)
+  fat        Float    @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+model DrinkLog {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date       DateTime @db.Date
+  type       String // water | tea | coffee | juice | soft_drink | milk | other
+  quantityMl Float
+  createdAt  DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+model AlcoholLog {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          DateTime @db.Date
+  drinkType     String // whisky | rum | vodka | gin | beer | wine | other
+  pegs          Float
+  pegMl         Float
+  abv           Float // percent
+  standardDrinks Float // 1 standard drink = 10 g pure alcohol
+  createdAt     DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+model SmokingLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  type      String // cigarette | bidi | vape | hookah | other
+  count     Int
+  createdAt DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+model ExerciseLog {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date           DateTime @db.Date
+  exerciseId     Int?
+  name           String
+  durationMin    Float
+  intensity      String // low | moderate | high
+  caloriesBurned Float
+  notes          String?
+  createdAt      DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+model OtherActivity {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime @db.Date
+  name        String
+  durationMin Float?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+// One per user per day: sleep, mood, stress, weight
+model Checkin {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date       DateTime @db.Date
+  sleepHours Float?
+  mood       Int? // 1-5
+  stress     Int? // 1-5
+  weightKg   Float?
+  notes      String?
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, date])
+}
+
+// Values synced from Apple Health (one value per metric per day)
+model HealthMetric {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  metric    String // steps | distance_km | active_energy_kcal | flights | sleep_hours | weight_kg | exercise_minutes
+  value     Float
+  source    String   @default("apple_health")
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, date, metric])
+}

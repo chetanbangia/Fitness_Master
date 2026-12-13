@@ -1,0 +1,66 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AuthScreen, Link } from "@/components/AuthScreen";
+import { Button, ErrorText, TextInput } from "@/components/ui";
+import { useAuth } from "@/lib/auth";
+import { api } from "@/lib/api";
+
+export default function LoginPage() {
+  const { login, user } = useAuth();
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (user) router.replace("/");
+  }, [user, router]);
+
+  // First run: no accounts yet, so send the owner to create the admin account
+  useEffect(() => {
+    api<{ needsSetup: boolean }>("/auth/status")
+      .then((r) => r.needsSetup && router.replace("/register"))
+      .catch(() => {});
+  }, [router]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await login(email, password);
+      router.replace("/");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthScreen
+      title="Welcome back"
+      subtitle="Log in to track your day"
+      footer={
+        <>
+          Have an invite code?{" "}
+          <Link href="/register" className="font-semibold text-accent">
+            Create account
+          </Link>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="space-y-3">
+        <TextInput type="email" autoComplete="email" inputMode="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <TextInput type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <ErrorText>{error}</ErrorText>
+        <Button type="submit" loading={busy} className="w-full">
+          Log In
+        </Button>
+      </form>
+    </AuthScreen>
+  );
+}

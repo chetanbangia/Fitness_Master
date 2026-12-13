@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+/* iOS-style system colors (light) */
+:root {
+  --bg: #f2f2f7;
+  --card: #ffffff;
+  --ink: #000000;
+  --ink2: #6c6c70;
+  --sep: #d1d1d6;
+  --fill: #e5e5ea;
+  --accent: #007aff;
+  --chart: #257de0;
+  --good: #0aac23;
+  --good-ink: #006c10;
+  --warn: #fbb315;
+  --warn-ink: #8a5a00;
+  --crit: #dc3c3d;
+  --crit-ink: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --card: #1c1c1e;
+    --ink: #ffffff;
+    --ink2: #98989f;
+    --sep: #38383a;
+    --fill: #2c2c2e;
+    --accent: #0a84ff;
+    --chart: #338ced;
+    --good-ink: #30d158;
+    --warn-ink: #ffd60a;
+    --crit-ink: #ff6961;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-sep: var(--sep);
+  --color-fill: var(--fill);
+  --color-accent: var(--accent);
+  --color-chart: var(--chart);
+  --color-good: var(--good);
+  --color-good-ink: var(--good-ink);
+  --color-warn: var(--warn);
+  --color-warn-ink: var(--warn-ink);
+  --color-crit: var(--crit);
+  --color-crit-ink: var(--crit-ink);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  overscroll-behavior-y: none;
+}
+
+/* 16px stops iOS Safari from zooming into inputs */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+/* Safe areas for the notch / Dynamic Island and the home indicator */
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.pb-tabbar {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 84px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-sheet {
+  animation: sheet-up 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.animate-fade {
+  animation: fade-in 0.2s ease-out;
+}
+
+.pressable {
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+.pressable:active {
+  transform: scale(0.97);
+  opacity: 0.8;
+}

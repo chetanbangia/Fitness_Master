@@ -1,0 +1,160 @@
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+
+const TOKEN_KEY = "ht_token";
+
+export const tokenStore = {
+  get: () => (typeof window === "undefined" ? null : localStorage.getItem(TOKEN_KEY)),
+  set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
+  clear: () => localStorage.removeItem(TOKEN_KEY),
+};
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  const token = tokenStore.get();
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method: opts.method ?? (opts.body ? "POST" : "GET"),
+      headers: {
+        ...(opts.body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "Can't reach the server. If it was asleep, try again in a few seconds.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && token) {
+      tokenStore.clear();
+      if (typeof window !== "undefined" && !location.pathname.startsWith("/login")) location.href = "/login";
+    }
+    throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+// ---------- Types (mirror the backend) ----------
+
+export type Role = "USER" | "ADMIN";
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  active: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  lastSyncAt: string | null;
+}
+
+export interface Profile {
+  userId: string;
+  age: number | null;
+  gender: "male" | "female" | "other" | null;
+  heightCm: number | null;
+  weightKg: number | null;
+  calorieGoal: number;
+  stepGoal: number;
+  waterGoalMl: number;
+  sleepGoalHours: number;
+  shareWithAdmin: boolean;
+}
+
+export interface FoodItem {
+  id: number;
+  name: string;
+  unit: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  category: string | null;
+}
+
+export interface Exercise {
+  id: number;
+  name: string;
+  met: number;
+  category: string;
+}
+
+export interface FoodLog { id: string; meal: string; name: string; quantity: number; unit: string; calories: number; protein: number }
+export interface DrinkLog { id: string; type: string; quantityMl: number }
+export interface AlcoholLog { id: string; drinkType: string; pegs: number; pegMl: number; abv: number; standardDrinks: number }
+export interface SmokingLog { id: string; type: string; count: number }
+export interface ExerciseLog { id: string; name: string; durationMin: number; intensity: string; caloriesBurned: number; notes: string | null }
+export interface OtherActivity { id: string; name: string; durationMin: number | null; notes: string | null }
+export interface Checkin { sleepHours: number | null; mood: number | null; stress: number | null; weightKg: number | null; notes: string | null }
+
+export interface DayLog {
+  date: string;
+  food: FoodLog[];
+  drink: DrinkLog[];
+  alcohol: AlcoholLog[];
+  smoking: SmokingLog[];
+  exercise: ExerciseLog[];
+  other: OtherActivity[];
+  checkin: Checkin | null;
+  health: Record<string, number>;
+}
+
+export type Component = "nutrition" | "hydration" | "activity" | "sleep" | "alcohol" | "smoking";
+
+export interface DayStats {
+  date: string;
+  hasData: boolean;
+  score: number | null;
+  components: Record<Component, number | null>;
+  calories: number;
+  protein: number;
+  caloriesBurned: number;
+  waterMl: number;
+  standardDrinks: number;
+  cigarettes: number;
+  exerciseMin: number;
+  steps: number | null;
+  sleepHours: number | null;
+  mood: number | null;
+  stress: number | null;
+  weightKg: number | null;
+}
+
+export interface Insight {
+  tone: "good" | "warn" | "info";
+  title: string;
+  text: string;
+}
+
+export interface Summary {
+  range: { from: string; to: string; days: number };
+  goals: { calorieGoal: number; stepGoal: number; waterGoalMl: number; sleepGoalHours: number };
+  days: DayStats[];
+  summary: {
+    score: number | null;
+    components: Record<Component, number | null>;
+    daysLogged: number;
+    totals: { standardDrinks: number; cigarettes: number; exerciseMin: number; caloriesBurned: number };
+    perWeek: { standardDrinks: number; cigarettes: number; exerciseMin: number };
+    averages: {
+      calories: number | null;
+      waterMl: number | null;
+      steps: number | null;
+      sleepHours: number | null;
+      mood: number | null;
+      stress: number | null;
+    };
+    drinkingDays: number;
+    smokingDays: number;
+    activeDays: number;
+  };
+  previous: { score: number | null; daysLogged: number; totals: Summary["summary"]["totals"] };
+  insights: Insight[];
+}

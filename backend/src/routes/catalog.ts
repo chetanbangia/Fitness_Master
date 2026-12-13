@@ -1,0 +1,74 @@
+import { Router } from "express";
+import { z } from "zod";
+import { ah, HttpError, prisma } from "../lib.js";
+import { requireAdmin, requireUser } from "../auth.js";
+
+/** Food and exercise master lists: everyone can read, admins can edit. */
+export const catalogRouter = Router();
+catalogRouter.use(requireUser);
+
+catalogRouter.get(
+  "/foods",
+  ah(async (req, res) => {
+    const q = String(req.query.q ?? "").trim();
+    const foods = await prisma.foodItem.findMany({
+      where: q ? { name: { contains: q, mode: "insensitive" } } : undefined,
+      orderBy: { name: "asc" },
+      take: q ? 30 : 500,
+    });
+    res.json({ foods });
+  }),
+);
+
+catalogRouter.get(
+  "/exercises",
+  ah(async (_req, res) => {
+    res.json({ exercises: await prisma.exercise.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }] }) });
+  }),
+);
+
+const foodSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  unit: z.string().trim().min(1).max(40),
+  calories: z.number().min(0).max(5000),
+  protein: z.number().min(0).max(500).default(0),
+  carbs: z.number().min(0).max(1000).default(0),
+  fat: z.number().min(0).max(500).default(0),
+  category: z.string().trim().max(40).nullable().optional(),
+});
+const exerciseSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  met: z.number().min(1).max(25),
+  category: z.string().trim().min(1).max(40),
+});
+
+const idParam = (v: unknown) => {
+  const id = Number(v);
+  if (!Number.isInteger(id)) throw new HttpError(400, "Bad id");
+  return id;
+};
+
+catalogRouter.post("/foods", requireAdmin, ah(async (req, res) => {
+  res.status(201).json({ food: await prisma.foodItem.create({ data: foodSchema.parse(req.body) }) });
+}));
+catalogRouter.patch("/foods/:id", requireAdmin, ah(async (req, res) => {
+  res.json({ food: await prisma.foodItem.update({ where: { id: idParam(req.params.id) }, data: foodSchema.partial().parse(req.body) }) });
+}));
+catalogRouter.delete("/foods/:id", requireAdmin, ah(async (req, res) => {
+  // Past logs keep their own copy of name/calories, so deleting is safe
+  await prisma.foodLog.updateMany({ where: { foodItemId: idParam(req.params.id) }, data: { foodItemId: null } });
+  await prisma.foodItem.delete({ where: { id: idParam(req.params.id) } });
+  res.json({ ok: true });
+}));
+
+catalogRouter.post("/exercises", requireAdmin, ah(async (req, res) => {
+  res.status(201).json({ exercise: await prisma.exercise.create({ data: exerciseSchema.parse(req.body) }) });
+}));
+catalogRouter.patch("/exercises/:id", requireAdmin, ah(async (req, res) => {
+  res.json({ exercise: await prisma.exercise.update({ where: { id: idParam(req.params.id) }, data: exerciseSchema.partial().parse(req.body) }) });
+}));
+catalogRouter.delete("/exercises/:id", requireAdmin, ah(async (req, res) => {
+  await prisma.exerciseLog.updateMany({ where: { exerciseId: idParam(req.params.id) }, data: { exerciseId: null } });
+  await prisma.exercise.delete({ where: { id: idParam(req.params.id) } });
+  res.json({ ok: true });
+}));
