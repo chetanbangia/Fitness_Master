@@ -9,8 +9,11 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { seedLibrary } from "./library.js";
-import { dishMicros } from "./recipes.js";
-import { asMicros, scaleMicros } from "./micros.js";
+import { dishMicros, RECIPES } from "./recipes.js";
+import { addMicros, asMicros, scaleMicros, type Micros } from "./micros.js";
+import { resolveLocal, resolveOnline, type Named } from "./resolve.js";
+import { SUPPLEMENT_CATEGORY, SUPPLEMENTS, supplementByName } from "./supplements.js";
+import { juiceById, juiceEntry } from "./juices.js";
 
 const prisma = new PrismaClient();
 
@@ -219,6 +222,11 @@ async function main() {
       update: {},
     });
   }
+  // Supplements are kept up to date with supplements.ts (their label values may be corrected later)
+  for (const [name, unit, calories, protein, carbs, fat] of SUPPLEMENTS) {
+    const data = { unit, calories, protein, carbs, fat, category: SUPPLEMENT_CATEGORY };
+    await prisma.foodItem.upsert({ where: { name }, create: { name, ...data }, update: data });
+  }
   for (const [name, met, category] of exercises) {
     await prisma.exercise.upsert({ where: { name }, create: { name, met, category }, update: {} });
   }
@@ -232,30 +240,96 @@ async function main() {
 }
 
 /**
- * Vitamins and minerals of the built-in dishes (recipes.ts), then the same for meals already logged
- * from them: an entry gets the dish's values × its quantity. Entries that already have values are left alone.
+ * Vitamins and minerals everywhere they can be known, run on every deploy (each step only fills gaps
+ * or fixes what changed, so running it again changes nothing):
+ *  1. built-in dishes from recipes.ts, supplements from supplements.ts, an admin's own foods by name;
+ *     meals logged from a built-in food always carry its values × the quantity;
+ *  2. saved foods and meals that have none: from their ingredients, else by name (resolve.ts);
+ *  3. other logged foods that have none: from the saved food, else by name, else online by exact name;
+ *  4. milk logged under Drinks (ml only, before milk had nutrition) becomes a milk entry with its
+ *     calcium, protein and calories; the ml still count toward water.
  */
 async function seedFoodMicros() {
+  const json = (m: Micros | null) => (m ? (m as Prisma.InputJsonValue) : Prisma.DbNull);
+  const same = (a: unknown, b: Micros | null) => JSON.stringify(asMicros(a)) === JSON.stringify(b);
+  let online = 25; // network lookups per run (USDA's shared key allows few an hour)
+  const tryOnline = async (f: Named) => (online-- > 0 ? resolveOnline(f) : null);
+
+  // 1. The food list
   const items = await prisma.foodItem.findMany();
-  let changed = 0;
-  let backfilled = 0;
+  let dishes = 0;
+  let logged = 0;
   for (const item of items) {
-    const micros = dishMicros(item.name);
-    if (!micros) {
-      console.warn(`No recipe for "${item.name}": its vitamins and minerals stay unknown`);
-      continue;
+    const sup = supplementByName(item.name);
+    const micros =
+      dishMicros(item.name) ??
+      (sup ? (Object.keys(sup[6]).length ? sup[6] : null) : RECIPES[item.name] ? null : await resolveLocal({ name: item.name, calories: item.calories, unit: item.unit }, item.id));
+    if (!same(item.micros, micros)) {
+      await prisma.foodItem.update({ where: { id: item.id }, data: { micros: json(micros) } });
+      dishes++;
     }
-    if (JSON.stringify(asMicros(item.micros)) !== JSON.stringify(micros)) {
-      await prisma.foodItem.update({ where: { id: item.id }, data: { micros } });
-      changed++;
-    }
-    const logs = await prisma.foodLog.findMany({ where: { foodItemId: item.id, micros: { equals: Prisma.DbNull } }, select: { id: true, quantity: true } });
-    for (const l of logs) {
-      await prisma.foodLog.update({ where: { id: l.id }, data: { micros: scaleMicros(micros, l.quantity) ?? Prisma.DbNull } });
-      backfilled++;
+    for (const l of await prisma.foodLog.findMany({ where: { foodItemId: item.id }, select: { id: true, quantity: true, micros: true } })) {
+      const m = scaleMicros(micros, l.quantity);
+      if (same(l.micros, m)) continue;
+      await prisma.foodLog.update({ where: { id: l.id }, data: { micros: json(m) } });
+      logged++;
     }
   }
-  console.log(`Food vitamins and minerals: ${changed} dishes updated, ${backfilled} logged meals filled in`);
+
+  // 2. Saved foods and meals
+  let saved = 0;
+  for (const uf of await prisma.userFood.findMany({ where: { micros: { equals: Prisma.DbNull } } })) {
+    let m: Micros | null = null;
+    const parts = Array.isArray(uf.ingredients) ? (uf.ingredients as unknown as { name: string; amount: string; calories: number; micros?: unknown }[]) : null;
+    if (parts?.length) {
+      const each = await Promise.all(parts.map(async (i) => asMicros(i.micros) ?? (await resolveLocal({ name: i.name, calories: i.calories, unit: i.amount }))));
+      m = scaleMicros(addMicros(each), 1 / (uf.servings || 1));
+    } else {
+      const f = { name: uf.name, calories: uf.calories, unit: uf.unit };
+      m = (await resolveLocal(f)) ?? (await tryOnline(f));
+    }
+    if (m) {
+      await prisma.userFood.update({ where: { id: uf.id }, data: { micros: json(m) } });
+      saved++;
+    }
+  }
+
+  // 3. Other logged foods
+  let filled = 0;
+  let unknown = 0;
+  const ufs = new Map((await prisma.userFood.findMany({ select: { id: true, micros: true } })).map((u) => [u.id, asMicros(u.micros)]));
+  for (const l of await prisma.foodLog.findMany({ where: { micros: { equals: Prisma.DbNull }, foodItemId: null } })) {
+    const f = { name: l.name, calories: l.calories, quantity: l.quantity, unit: l.unit };
+    const fromSaved = l.userFoodId ? scaleMicros(ufs.get(l.userFoodId), l.quantity) : null;
+    const m = fromSaved ?? (await resolveLocal(f)) ?? (await tryOnline(f));
+    if (m) {
+      await prisma.foodLog.update({ where: { id: l.id }, data: { micros: json(m) } });
+      filled++;
+    } else unknown++;
+  }
+
+  // 4. Milk logged as a drink
+  let milk = 0;
+  const toned = juiceById("milk-toned")!;
+  for (const d of await prisma.drinkLog.findMany({ where: { type: "milk" } })) {
+    const e = juiceEntry(toned, d.quantityMl, 0);
+    await prisma.$transaction([
+      prisma.foodLog.create({ data: { userId: d.userId, date: d.date, meal: mealAt(d.createdAt), quantity: 1, ...e, micros: json(e.micros), createdAt: d.createdAt } }),
+      prisma.drinkLog.delete({ where: { id: d.id } }),
+    ]);
+    milk++;
+  }
+
+  console.log(
+    `Food vitamins and minerals: ${dishes} foods updated, ${logged} meals from the food list updated, ${saved} saved foods and ${filled} other meals filled in ` +
+      `(${unknown} unknown), ${milk} milk drinks converted`,
+  );
+}
+
+/** The meal for a time of day in India (the app's default meal by the clock). */
+function mealAt(t: Date) {
+  const h = (t.getUTCHours() + 5.5 + 24) % 24;
+  return h < 11 ? "breakfast" : h < 16 ? "lunch" : h < 19 ? "snack" : "dinner";
 }
 
 /**

@@ -23,7 +23,7 @@ const MEALS = [
  * Fresh juices (beetroot, carrot, amla…): pick one, say how much you drank, and its protein, calories,
  * vitamins and minerals are logged with the meal; the ml also count toward water.
  */
-export function JuiceList({ onPick, onPlain }: { onPick: (j: Juice) => void; onPlain: () => void }) {
+export function JuiceList({ group = "juice", onPick, onPlain }: { group?: "juice" | "milk"; onPick: (j: Juice) => void; onPlain: () => void }) {
   const [data, setData] = useState(juiceCache);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -37,12 +37,12 @@ export function JuiceList({ onPick, onPlain }: { onPick: (j: Juice) => void; onP
   }, []);
   return (
     <div>
-      <Label>Fresh juices · nutrition counted</Label>
+      <Label>{group === "milk" ? "Milk · calcium, protein and more counted" : "Fresh juices · nutrition counted"}</Label>
       {error && <ErrorText>{error}</ErrorText>}
       {!data && !error && <p className="px-1 text-[15px] text-ink2">Loading juices…</p>}
       {data && (
         <List>
-          {data.juices.map((j) => (
+          {data.juices.filter((j) => (j.group ?? "juice") === group).map((j) => (
             <Row
               key={j.id}
               icon={<span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-fill text-[19px]" aria-hidden>{j.emoji}</span>}
@@ -55,7 +55,7 @@ export function JuiceList({ onPick, onPlain }: { onPick: (j: Juice) => void; onP
         </List>
       )}
       <button type="button" className="mt-3 px-1 text-[15px] text-accent" onClick={onPlain}>
-        Packaged or other juice: count only the ml
+        {group === "milk" ? "Count only the ml (no nutrition)" : "Packaged or other juice: count only the ml"}
       </button>
     </div>
   );
@@ -76,6 +76,7 @@ export function JuicePicker({
   error: string;
   onBack: () => void;
 }) {
+  const milk = juice.group === "milk";
   const presets = juice.shot ? [30, 50, 100, 200] : [150, 200, 250, 300];
   const [ml, setMl] = useState(juice.shot ? 30 : 250);
   const [custom, setCustom] = useState("");
@@ -100,8 +101,14 @@ export function JuicePicker({
         {juice.emoji} {juice.name}
       </Label>
       <p className="-mt-1 px-1 text-[13px] leading-snug text-ink2">
+        {milk ? (
+          <>{juice.hindi}. Values from the ICMR-NIN Indian food tables (packet milk: FSSAI standard).</>
+        ) : (
+          <>
         Fresh, undiluted: about the same as the raw {juice.name.toLowerCase().includes("coconut") || juice.name.toLowerCase().includes("sugarcane") ? "drink" : "produce"} per 100 ml, with most of the fibre left in the pulp
         (ICMR-NIN Indian food tables).
+          </>
+        )}
       </p>
 
       <Label>How much did you drink?</Label>
@@ -156,11 +163,11 @@ export function JuicePicker({
           <Stat label="carbs" value={`${Math.round(v.carbs)} g`} />
           <Stat label="sugar" value={`${Math.round(v.sugar)} g`} />
         </div>
-        <MicroPreview micros={scaleMicros(p.micros, k)} note="Fresh juice loses some vitamin C if it stands." />
+        <MicroPreview micros={scaleMicros(p.micros, k)} note={milk ? undefined : "Fresh juice loses some vitamin C if it stands."} />
       </div>
 
       <button type="button" className="mt-3 px-1 text-[15px] text-accent" onClick={onBack}>
-        ← All juices
+        ← {milk ? "Other milk" : "All juices"}
       </button>
       <ErrorText>{error || (!valid ? "Between 10 and 2,000 ml" : "")}</ErrorText>
       <SaveButton busy={busy} disabled={!valid} onClick={() => save("/logs/food", { meal, juiceId: juice.id, ml: Math.round(amount), sugarTsp: sugar, quantity: 1 })} />

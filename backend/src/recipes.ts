@@ -84,7 +84,6 @@ export const RECIPES: Record<string, Part[]> = {
   "Tandoori Chicken": [["N001", 250], ["X002", 20]],
   "Paneer (raw)": [["L003", 100]],
   "Soya Chunks (cooked)": [["B025", 50]],
-  "Whey Protein": [["u:whey", 30]],
   "Sprouts Salad": [["B011", 50], ["G017", 15], ["D076", 20], ["E033", 5]],
   // Dairy
   "Curd / Dahi": [["X002", 150]],

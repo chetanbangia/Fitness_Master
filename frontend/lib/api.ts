@@ -428,6 +428,8 @@ export interface Ingredient { name: string; amount: string; calories: number; pr
 /** GET /catalog/juices: fresh juices, nutrition per 100 ml */
 export interface Juice {
   id: string;
+  /** Fresh juices, or milk (Drinks → Milk) */
+  group: "juice" | "milk";
   name: string;
   hindi: string;
   emoji: string;
