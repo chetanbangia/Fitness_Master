@@ -19,6 +19,7 @@ import { addDays, formatDay, parseDay, prisma, round } from "./lib.js";
 import { sessionCalories, sessionMet, sessionMinutes } from "./workouts.js";
 import { targetsFor } from "./targets.js";
 import { FORMATS } from "./cigarettes.js";
+import { addMicros, asMicros, MICRO_LABEL, MICRO_RDA, MICRO_UNIT, microTarget, SODIUM_LIMIT_MG, type MicroKey, type Micros } from "./micros.js";
 
 export const WEIGHTS = {
   nutrition: 0.2,
@@ -52,6 +53,10 @@ export interface DayStats {
   mood: number | null;
   stress: number | null;
   weightKg: number | null;
+  /** Vitamins, minerals, fibre and sodium from the food logged that day (what is known). */
+  micros: Micros | null;
+  /** Share of the day's food entries that carry vitamin and mineral values (0-1); null with no food. */
+  microCoverage: number | null;
 }
 
 export interface Goals {
@@ -63,6 +68,8 @@ export interface Goals {
   proteinG: number | null;
   /** Grams of protein per kg the target is based on. */
   proteinPerKg: number;
+  /** For the vitamin and mineral targets, which differ for men and women. */
+  gender: string | null;
 }
 
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
@@ -168,7 +175,9 @@ export async function loadDays(userId: string, from: Date, to: Date, goals: Goal
     const mt = Object.fromEntries(on(metrics).map((m) => [m.metric, m.value])) as Record<string, number>;
 
     const calories = f.reduce((s, r) => s + r.calories, 0);
-    const waterMl = dr.filter((r) => r.type !== "soft_drink").reduce((s, r) => s + r.quantityMl, 0);
+    // Fluids: drinks, plus juices logged with their nutrition (as food)
+    const waterMl = dr.filter((r) => r.type !== "soft_drink").reduce((s, r) => s + r.quantityMl, 0) + f.reduce((s, r) => s + (r.fluidMl ?? 0), 0);
+    const foodMicros = f.map((r) => asMicros(r.micros));
     const standardDrinks = al.reduce((s, r) => s + r.standardDrinks, 0);
     const cigarettes = sm.reduce((s, r) => s + r.count, 0);
     // Older logs have no product: count them as a king-size cigarette or a bidi
@@ -228,6 +237,8 @@ export async function loadDays(userId: string, from: Date, to: Date, goals: Goal
       mood: ck?.mood ?? null,
       stress: ck?.stress ?? null,
       weightKg: ck?.weightKg ?? mt.weight_kg ?? null,
+      micros: addMicros(foodMicros),
+      microCoverage: f.length ? round(foodMicros.filter(Boolean).length / f.length, 2) : null,
     });
   }
   return out;
@@ -290,6 +301,64 @@ function summarize(days: DayStats[]) {
 }
 
 type Insight = { tone: "good" | "warn" | "info"; title: string; text: string };
+
+/** Everyday Indian sources, for the advice when a nutrient runs low. */
+const MICRO_SOURCES: Partial<Record<MicroKey, string>> = {
+  calcium: "curd, milk, paneer, ragi, til (sesame)",
+  magnesium: "bajra, ragi, rajma, chana, almonds, peanuts, pumpkin and flax seeds",
+  iron: "dal, chana, rajma, palak and other greens, bajra, jaggery; with lemon or amla to absorb it",
+  zinc: "chana, rajma, pumpkin seeds, cashews, eggs, chicken",
+  potassium: "bananas, coconut water, potatoes, dal, curd",
+  vitA: "carrots, papaya, mango, palak, methi",
+  vitC: "amla, guava, oranges, mosambi, lemon",
+  vitD: "mostly sunlight (15-20 min of midday sun on the arms); eggs and fish add a little",
+  folate: "dal, chana, rajma, palak, methi, sprouts",
+  b12: "milk, curd, paneer, eggs, fish, chicken; vegetarians often need a supplement (ask a doctor)",
+  b1: "whole wheat atta, dal, peanuts",
+  b2: "milk, curd, eggs, almonds",
+  b3: "peanuts, chicken, fish, whole grains",
+  b6: "bananas, chana, potatoes, chicken",
+  selenium: "eggs, fish, whole wheat, sunflower seeds",
+};
+
+/**
+ * Vitamins and minerals over the period, on days where the food logged is mostly from sources with these
+ * values (3 in 4 entries) and is about a full day (at least half the calorie goal).
+ */
+function microInsight(days: DayStats[], goals: Goals): Insight | null {
+  const full = days.filter((d) => d.micros && (d.microCoverage ?? 0) >= 0.75 && d.calories >= goals.calorieGoal * 0.5);
+  if (full.length < 2) return null;
+  const avgOf = (k: MicroKey) => {
+    const v = full.map((d) => d.micros![k]).filter((x): x is number => x != null);
+    return v.length >= full.length / 2 ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  };
+  const fmt = (v: number) => (v >= 100 ? Math.round(v).toLocaleString("en-IN") : v >= 10 ? Math.round(v).toString() : String(round(v, 1)));
+  const low: string[] = [];
+  const tips: string[] = [];
+  for (const k of Object.keys(MICRO_RDA) as (keyof typeof MICRO_RDA)[]) {
+    const a = avgOf(k);
+    const t = microTarget(k, goals.gender);
+    if (a == null || a >= t * 0.6) continue;
+    low.push(`${MICRO_LABEL[k].replace(/ \(.*\)/, "")} ${fmt(a)} of ${fmt(t)} ${MICRO_UNIT[k]}`);
+    if (MICRO_SOURCES[k] && tips.length < 3) tips.push(`${MICRO_LABEL[k].replace(/ \(.*\)/, "")}: ${MICRO_SOURCES[k]}.`);
+  }
+  const sodium = avgOf("sodium");
+  const salty = sodium != null && sodium > SODIUM_LIMIT_MG * 1.25;
+  if (!low.length && !salty) {
+    return { tone: "good", title: "Vitamins & minerals", text: `On ${full.length} fully logged days your food met at least 60% of the ICMR-NIN daily allowance for every vitamin and mineral tracked.` };
+  }
+  return {
+    tone: "warn",
+    title: "Vitamins & minerals",
+    text: [
+      low.length && `Low on average over ${full.length} fully logged days (ICMR-NIN 2020 daily allowance): ${low.slice(0, 5).join(", ")}.`,
+      ...tips,
+      salty && `Sodium averages ${fmt(sodium!)} mg a day, above the ${SODIUM_LIMIT_MG.toLocaleString("en-IN")} mg limit (about 5 g salt): go easy on pickles, papad, namkeen and added salt.`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
 
 function buildInsights(
   days: DayStats[],
@@ -425,6 +494,9 @@ function buildInsights(
     });
   }
 
+  const micro = microInsight(days, goals);
+  if (micro) out.push(micro);
+
   // Protein
   if (goals.proteinG && cur.averages.protein != null) {
     const p = cur.averages.protein;
@@ -526,6 +598,7 @@ export function goalsFor(profile: ProfileRow): Goals {
     sleepGoalHours: profile?.sleepGoalHours ?? 7.5,
     proteinG: null,
     proteinPerKg: 0.83,
+    gender: profile?.gender ?? null,
   };
   const targets = profile ? targetsFor(profile) : null;
   if (targets) {

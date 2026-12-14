@@ -618,7 +618,7 @@ function Lists() {
               label={x.name}
               detail={"unit" in x ? `${x.unit} · ${x.calories} kcal · P ${x.protein} g` : `${x.category} · MET ${x.met}`}
               chevron
-              onClick={() => { setError(""); setEditing("unit" in x ? { ...x } : { id: x.id, name: x.name, met: x.met, category: x.category }); }}
+              onClick={() => { setError(""); setEditing("unit" in x ? { id: x.id, name: x.name, unit: x.unit, calories: x.calories, protein: x.protein, carbs: x.carbs, fat: x.fat, category: x.category } : { id: x.id, name: x.name, met: x.met, category: x.category }); }}
             />
           ))}
         </List>

@@ -7,8 +7,10 @@
  */
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { seedLibrary } from "./library.js";
+import { dishMicros } from "./recipes.js";
+import { asMicros, scaleMicros } from "./micros.js";
 
 const prisma = new PrismaClient();
 
@@ -224,8 +226,36 @@ async function main() {
     await prisma.exercise.upsert({ where: { name }, create: { name, met: 5, category: "Weights", muscle }, update: { muscle } });
   }
   console.log(`Seeded ${foods.length} foods and ${exercises.length + lifts.length} exercises`);
+  await seedFoodMicros();
   await seedLibrary(prisma);
   await bootstrapAccounts();
+}
+
+/**
+ * Vitamins and minerals of the built-in dishes (recipes.ts), then the same for meals already logged
+ * from them: an entry gets the dish's values × its quantity. Entries that already have values are left alone.
+ */
+async function seedFoodMicros() {
+  const items = await prisma.foodItem.findMany();
+  let changed = 0;
+  let backfilled = 0;
+  for (const item of items) {
+    const micros = dishMicros(item.name);
+    if (!micros) {
+      console.warn(`No recipe for "${item.name}": its vitamins and minerals stay unknown`);
+      continue;
+    }
+    if (JSON.stringify(asMicros(item.micros)) !== JSON.stringify(micros)) {
+      await prisma.foodItem.update({ where: { id: item.id }, data: { micros } });
+      changed++;
+    }
+    const logs = await prisma.foodLog.findMany({ where: { foodItemId: item.id, micros: { equals: Prisma.DbNull } }, select: { id: true, quantity: true } });
+    for (const l of logs) {
+      await prisma.foodLog.update({ where: { id: l.id }, data: { micros: scaleMicros(micros, l.quantity) ?? Prisma.DbNull } });
+      backfilled++;
+    }
+  }
+  console.log(`Food vitamins and minerals: ${changed} dishes updated, ${backfilled} logged meals filled in`);
 }
 
 /**

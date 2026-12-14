@@ -1,3 +1,4 @@
+import type { Micros } from "./micros";
 const CONFIGURED_API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
 
 /**
@@ -126,6 +127,8 @@ export interface FoodItem {
   carbs: number;
   fat: number;
   category: string | null;
+  /** Vitamins and minerals per unit (lib/micros.ts keys), from a typical recipe */
+  micros: Micros | null;
 }
 
 export interface Exercise {
@@ -168,6 +171,10 @@ export interface FoodLog {
   fat: number;
   foodItemId: number | null;
   userFoodId: string | null;
+  /** Vitamins, minerals, fibre and sodium for the whole entry; null when not known */
+  micros: Micros | null;
+  /** Juices: the ml, counted toward water */
+  fluidMl: number | null;
 }
 export interface DrinkLog { id: string; type: string; quantityMl: number }
 export interface AlcoholLog { id: string; drinkType: string; pegs: number; pegMl: number; abv: number; standardDrinks: number }
@@ -394,7 +401,7 @@ export interface ExtFood {
   brand: string | null;
   /** per100 values are per 100 g, or per 100 ml for drinks sold by volume */
   basis: "g" | "ml";
-  per100: { kcal: number; protein: number; carbs: number; fat: number; fiber: number | null; sugar: number | null; sodiumMg: number | null };
+  per100: { kcal: number; protein: number; carbs: number; fat: number; fiber: number | null; sugar: number | null; sodiumMg: number | null; micros?: Micros };
   portions: { label: string; amount: number }[];
   /** false: fetch /catalog/lookup/usda/:id for the portion sizes */
   complete: boolean;
@@ -416,7 +423,19 @@ export interface FoodLookup {
 
 // ---------- My foods, my exercises ----------
 
-export interface Ingredient { name: string; amount: string; calories: number; protein: number; carbs: number; fat: number }
+export interface Ingredient { name: string; amount: string; calories: number; protein: number; carbs: number; fat: number; micros?: Micros | null }
+
+/** GET /catalog/juices: fresh juices, nutrition per 100 ml */
+export interface Juice {
+  id: string;
+  name: string;
+  hindi: string;
+  emoji: string;
+  note: string;
+  /** Usually a small shot (amla, karela) */
+  shot: boolean;
+  per100: { kcal: number; protein: number; carbs: number; fat: number; sugar: number; micros: Micros };
+}
 
 /** A member's saved food, salad or meal. Values are per one portion (unit). */
 export interface UserFood {
@@ -430,6 +449,7 @@ export interface UserFood {
   fat: number;
   ingredients: Ingredient[] | null;
   servings: number;
+  micros: Micros | null;
   timesUsed: number;
 }
 

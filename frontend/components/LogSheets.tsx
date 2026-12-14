@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, type ExerciseLog, type Checkin, type Cigarette, type ExtFood, type FoodItem, type UserFood } from "@/lib/api";
+import { api, type ExerciseLog, type Checkin, type Cigarette, type ExtFood, type FoodItem, type Juice, type UserFood } from "@/lib/api";
+import { MICRO_META, scaleMicros, type MicroKey, type Micros } from "@/lib/micros";
+import { MicroPreview } from "./Micros";
+import { JuiceList, JuicePicker } from "./JuiceLog";
 import { MealBuilder } from "./MealBuilder";
 import { ExerciseForm } from "./WorkoutLog";
 import { useAuth } from "@/lib/auth";
@@ -119,6 +122,7 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
   const [qty, setQty] = useState(1);
   const [custom, setCustom] = useState(false);
   const [c, setC] = useState({ name: "", calories: "", protein: "", carbs: "", fat: "" });
+  const [cm, setCm] = useState<Partial<Record<MicroKey, string>>>({});
   const [ext, setExt] = useState<ExtFood | null>(null);
   const [mine, setMine] = useState<UserFood[]>([]);
   const [pickedMine, setPickedMine] = useState<UserFood | null>(null);
@@ -202,6 +206,7 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
                 {pickedMine.servings > 1 ? ` · makes ${pickedMine.servings} portions` : ""}
               </p>
             )}
+            <MicroPreview micros={scaleMicros(pickedMine.micros, qty)} />
           </div>
           <button className="mt-3 px-1 text-[15px] text-accent" onClick={() => setPickedMine(null)}>
             ← Choose another food
@@ -228,6 +233,7 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
             <Field label="Carbs" suffix="g" inputMode="decimal" placeholder="optional" value={c.carbs} onChange={(e) => setC({ ...c, carbs: e.target.value })} />
             <Field label="Fat" suffix="g" inputMode="decimal" placeholder="optional" value={c.fat} onChange={(e) => setC({ ...c, fat: e.target.value })} />
           </List>
+          <LabelMicros values={cm} onChange={setCm} />
           <button className="mt-3 px-1 text-[15px] text-accent" onClick={() => setCustom(false)}>
             ← Pick from food list
           </button>
@@ -235,7 +241,9 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
           <SaveButton
             busy={busy}
             disabled={!c.name || !c.calories}
-            onClick={() => save("/logs/food", { meal, name: c.name, quantity: 1, calories: Number(c.calories), protein: num(c.protein), carbs: num(c.carbs), fat: num(c.fat) })}
+            onClick={() =>
+              save("/logs/food", { meal, name: c.name, quantity: 1, calories: Number(c.calories), protein: num(c.protein), carbs: num(c.carbs), fat: num(c.fat), micros: typedMicros(cm) })
+            }
           />
         </>
       ) : picked ? (
@@ -250,6 +258,7 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
               <Stat label="carbs" value={`${Math.round(picked.carbs * qty)} g`} />
               <Stat label="fat" value={`${Math.round(picked.fat * qty)} g`} />
             </div>
+            <MicroPreview micros={scaleMicros(picked.micros, qty)} note="Worked out from a typical home recipe (ICMR-NIN food tables)." />
           </div>
           <button className="mt-3 px-1 text-[15px] text-accent" onClick={() => setPicked(null)}>
             ← Choose another food
@@ -315,11 +324,19 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
 function DrinkForm({ save, busy, error }: FormProps) {
   const [type, setType] = useState("water");
   const [ml, setMl] = useState(250);
+  const [juice, setJuice] = useState<Juice | null>(null);
+  // Juice: pick a fresh juice to log its nutrition, or just the ml
+  const [plainJuice, setPlainJuice] = useState(false);
+  if (juice) return <JuicePicker juice={juice} initialMeal={defaultMeal()} save={save} busy={busy} error={error} onBack={() => setJuice(null)} />;
+  const pickType = (t: string) => {
+    setType(t);
+    setPlainJuice(false);
+  };
   return (
     <div>
       <Chips
         value={type}
-        onChange={setType}
+        onChange={pickType}
         options={[
           { value: "water", label: "💧 Water" },
           { value: "tea", label: "🍵 Tea" },
@@ -330,6 +347,10 @@ function DrinkForm({ save, busy, error }: FormProps) {
           { value: "other", label: "Other" },
         ]}
       />
+      {type === "juice" && !plainJuice ? (
+        <JuiceList onPick={setJuice} onPlain={() => setPlainJuice(true)} />
+      ) : (
+        <>
       <div className="mt-5 rounded-2xl bg-card p-5">
         <Stepper value={ml} onChange={setMl} step={50} min={50} max={3000} format={(v) => `${v} ml`} />
         <div className="mt-4 grid grid-cols-4 gap-2">
@@ -342,6 +363,62 @@ function DrinkForm({ save, busy, error }: FormProps) {
       </div>
       <ErrorText>{error}</ErrorText>
       <SaveButton busy={busy} onClick={() => save("/logs/drink", { type, quantityMl: ml })} />
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------- Vitamins and minerals typed from a label (custom foods, supplements) ----------
+
+const LABEL_FIRST: MicroKey[] = ["magnesium", "calcium", "iron", "zinc", "vitD", "b12", "vitC", "fiber", "sodium"];
+const LABEL_REST: MicroKey[] = ["potassium", "phosphorus", "selenium", "vitA", "vitE", "vitK", "b1", "b2", "b3", "b6", "folate"];
+
+/** The typed values as numbers (empty and invalid ones left out). */
+function typedMicros(v: Partial<Record<MicroKey, string>>): Micros | undefined {
+  const out: Micros = {};
+  for (const [k, s] of Object.entries(v) as [MicroKey, string][]) {
+    const n = Number(s.replace(",", "."));
+    if (s.trim() !== "" && Number.isFinite(n) && n >= 0) out[k] = n;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function LabelMicros({ values, onChange }: { values: Partial<Record<MicroKey, string>>; onChange: (v: Partial<Record<MicroKey, string>>) => void }) {
+  const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false);
+  const field = (k: MicroKey) => (
+    <Field
+      key={k}
+      label={MICRO_META[k].label.replace(/ \(.*\)/, "")}
+      suffix={MICRO_META[k].unit}
+      inputMode="decimal"
+      placeholder="optional"
+      value={values[k] ?? ""}
+      onChange={(e) => onChange({ ...values, [k]: e.target.value })}
+    />
+  );
+  return (
+    <div className="mt-3">
+      <button type="button" className="px-1 text-[15px] font-medium text-accent" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? "Hide vitamins & minerals" : "+ Vitamins & minerals (from the label or a supplement)"}
+      </button>
+      {open && (
+        <>
+          <p className="mt-1 mb-2 px-1 text-[13px] leading-snug text-ink2">
+            For the whole amount you had. A supplement works too: e.g. &ldquo;Magnesium tablet&rdquo;, 0 kcal, magnesium 250 mg.
+          </p>
+          <List>
+            {LABEL_FIRST.map(field)}
+            {more && LABEL_REST.map(field)}
+          </List>
+          {!more && (
+            <button type="button" className="mt-2 px-1 text-[14px] text-accent" onClick={() => setMore(true)}>
+              More vitamins and minerals
+            </button>
+          )}
+        </>
+      )}
     </div>
   );
 }

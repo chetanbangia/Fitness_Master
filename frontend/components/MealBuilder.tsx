@@ -46,7 +46,7 @@ export function MealBuilder({
   const [err, setErr] = useState("");
   const online = useOnlineLookup(ext || byHand || mode !== "ingredients" ? "" : q, intl);
 
-  const total = (k: keyof Omit<Ingredient, "name" | "amount">) => items.reduce((s, i) => s + i[k], 0);
+  const total = (k: "calories" | "protein" | "carbs" | "fat") => items.reduce((s, i) => s + i[k], 0);
   const per =
     mode === "ingredients"
       ? { calories: total("calories") / servings, protein: total("protein") / servings, carbs: total("carbs") / servings, fat: total("fat") / servings }
@@ -85,7 +85,7 @@ export function MealBuilder({
         error=""
         onBack={() => setExt(null)}
         onSave={(e) => {
-          setItems([...items, { name: e.name, amount: e.quantity === 1 ? e.unit : `${e.quantity} × ${e.unit}`, calories: e.calories, protein: e.protein, carbs: e.carbs, fat: e.fat }]);
+          setItems([...items, { name: e.name, amount: e.quantity === 1 ? e.unit : `${e.quantity} × ${e.unit}`, calories: e.calories, protein: e.protein, carbs: e.carbs, fat: e.fat, micros: e.micros ?? null }]);
           setExt(null);
           setQ("");
         }}
