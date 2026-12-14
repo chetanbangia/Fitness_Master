@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { ah, HttpError, prisma, round } from "../lib.js";
 import { requireMember, requireUser } from "../auth.js";
 import { addMicros, microsSchema, scaleMicros, type Micros } from "../micros.js";
+import { resolveLocal } from "../resolve.js";
 
 /** A member's own foods, salads and meals: saved once, added again in one tap. */
 export const myFoodsRouter = Router();
@@ -35,11 +36,17 @@ const foodSchema = z.object({
   micros: microsSchema.optional(),
 });
 
-/** Per-portion vitamins and minerals: summed from the ingredients that know them. */
-function microsOf(b: z.infer<typeof foodSchema>): Micros | null {
-  // A typed-in ingredient without values (a dressing, a pinch of salt) leaves the rest counted
-  if (b.ingredients?.length) return scaleMicros(addMicros(b.ingredients.map((i) => i.micros)), 1 / b.servings);
-  return scaleMicros(b.micros, 1);
+/**
+ * Per-portion vitamins and minerals: summed from the ingredients, else as typed. An ingredient or food
+ * typed in by hand without values is looked up by name (a built-in dish or an Indian food).
+ */
+async function microsOf(b: z.infer<typeof foodSchema>): Promise<Micros | null> {
+  if (b.ingredients?.length) {
+    const each = await Promise.all(b.ingredients.map(async (i) => scaleMicros(i.micros, 1) ?? (await resolveLocal({ name: i.name, calories: i.calories, unit: i.amount }))));
+    // An ingredient nobody knows (a dressing, a pinch of salt) leaves the rest counted
+    return scaleMicros(addMicros(each), 1 / b.servings);
+  }
+  return scaleMicros(b.micros, 1) ?? (await resolveLocal({ name: b.name, calories: b.calories ?? 0, unit: b.unit }));
 }
 
 /** Per-portion values: from the ingredients when there are any, else as typed. */
@@ -72,7 +79,7 @@ myFoodsRouter.post(
       kind: b.kind,
       unit: b.unit,
       ...values(b),
-      micros: microsOf(b) ?? Prisma.DbNull,
+      micros: (await microsOf(b)) ?? Prisma.DbNull,
       ingredients: b.ingredients?.length ? (b.ingredients as Prisma.InputJsonValue) : Prisma.DbNull,
       servings: b.ingredients?.length ? b.servings : 1,
     };

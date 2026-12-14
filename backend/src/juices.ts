@@ -13,6 +13,8 @@ import { addMicros, scaleMicros, type Micros } from "./micros.js";
 
 export interface Juice {
   id: string;
+  /** Fresh juices, or milk (Drinks → Milk); both log their nutrition and count toward water. */
+  group?: "juice" | "milk";
   name: string;
   hindi: string;
   emoji: string;
@@ -44,6 +46,12 @@ export const JUICES: Juice[] = [
   { id: "pineapple", name: "Pineapple juice", hindi: "Ananas", emoji: "🍍", parts: [["E053", 1]], note: "Vitamin C, manganese" },
   { id: "sugarcane", name: "Sugarcane juice", hindi: "Ganne ka ras", emoji: "🎋", parts: [["I002", 1]], liquid: true, note: "Mostly sugar: quick energy" },
   { id: "coconut-water", name: "Coconut water", hindi: "Nariyal pani", emoji: "🥥", parts: [["K002", 1]], liquid: true, note: "Potassium, electrolytes" },
+  // Milk (Drinks → Milk)
+  { id: "milk-toned", group: "milk", name: "Milk (toned)", hindi: "Toned doodh · 3% fat", emoji: "🥛", parts: [["X003", 1]], liquid: true, note: "Calcium, protein, B12" },
+  { id: "milk-double-toned", group: "milk", name: "Milk (double toned)", hindi: "Double toned · 1.5% fat", emoji: "🥛", parts: [["X010", 1]], liquid: true, note: "Calcium, protein, B12" },
+  { id: "milk-full-cream", group: "milk", name: "Milk (full cream, cow)", hindi: "Gai ka doodh · 4.5% fat", emoji: "🥛", parts: [["L002", 1]], liquid: true, note: "Calcium, protein, B12" },
+  { id: "milk-buffalo", group: "milk", name: "Milk (buffalo)", hindi: "Bhains ka doodh · 6.5% fat", emoji: "🥛", parts: [["L001", 1]], liquid: true, note: "Calcium, protein, B12" },
+  { id: "milk-skimmed", group: "milk", name: "Milk (skimmed)", hindi: "Skimmed · 0.5% fat", emoji: "🥛", parts: [["X011", 1]], liquid: true, note: "Calcium, protein, B12" },
 ];
 
 const BY_ID = new Map(JUICES.map((j) => [j.id, j]));

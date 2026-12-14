@@ -77,6 +77,30 @@ const ADDITIONS: IndianFood[] = [
     liquid: true,
   },
   {
+    code: "X010",
+    name: "Milk, double toned",
+    group: "Milk and Milk Products",
+    hindi: "Double toned doodh",
+    punjabi: "Double toned doodh",
+    names: "Double toned milk; Doodh; Packet milk",
+    // FSSAI double toned milk: 1.5% fat, 9.0% SNF; typical Indian pack label (Amul Slim & Trim is 0.5%)
+    kcal: 46, protein: 3.1, fat: 1.5, carbs: 4.9, fiber: 0, sugar: 4.9, sodiumMg: 40,
+    basis: "Not in IFCT 2017: FSSAI double toned milk (1.5% fat), typical Indian pack label",
+    liquid: true,
+  },
+  {
+    code: "X011",
+    name: "Milk, skimmed",
+    group: "Milk and Milk Products",
+    hindi: "Skimmed doodh",
+    punjabi: "Skimmed doodh",
+    names: "Skimmed milk; Skim milk; Fat free milk",
+    // FSSAI skimmed milk: at most 0.5% fat, 8.7% SNF; typical pack label
+    kcal: 35, protein: 3.4, fat: 0.1, carbs: 5.0, fiber: 0, sugar: 5.0, sodiumMg: 42,
+    basis: "Not in IFCT 2017: FSSAI skimmed milk, typical Indian pack label",
+    liquid: true,
+  },
+  {
     code: "X004",
     name: "Oats, rolled",
     group: "Cereals and Millets",
@@ -149,7 +173,9 @@ export const USDA_EXTRA = usdaExtra as Record<string, { fdcId: number; name: str
 
 const IFCT = ifct as IndianFood[];
 // The additions carry the vitamins and minerals of the USDA food they come from; toned milk is cow's milk
-for (const a of ADDITIONS) a.micros = a.code === "X003" ? IFCT.find((f) => f.code === "L002")?.micros : USDA_EXTRA[a.code]?.micros;
+// Toned, double toned and skimmed milk: the minerals and water-soluble vitamins of cow's milk (IFCT L002)
+const MILK = new Set(["X003", "X010", "X011"]);
+for (const a of ADDITIONS) a.micros = MILK.has(a.code) ? IFCT.find((f) => f.code === "L002")?.micros : USDA_EXTRA[a.code]?.micros;
 
 const FOODS: IndianFood[] = [...IFCT, ...ADDITIONS];
 const BY_CODE = new Map(FOODS.map((f) => [f.code, f]));
@@ -310,6 +336,12 @@ const INDEX = FOODS.map((f) => {
 const FISH = /fish|shellfish|mollusks/i;
 /** The everyday version wins a tie: hen's eggs over duck eggs, white rice over brown. */
 const EVERYDAY = [/^egg, poultry, whole/i, /^rice, raw, milled/i, /^potato, brown skin, big/i, /^banana, ripe, robusta/i, /^onion, big/i, /^tomato, ripe, local/i];
+
+/** A food by the name the lookup shows ("Spinach (Palak)") or its IFCT name ("Spinach"), any case. */
+export function indianByName(name: string) {
+  const n = name.trim().toLowerCase();
+  return FOODS.find((f) => titleOf(f).toLowerCase() === n || f.name.toLowerCase() === n);
+}
 
 const titleOf = (f: IndianFood) => {
   const local = f.hindi && fold(f.hindi) !== fold(f.name) ? f.hindi : f.punjabi && fold(f.punjabi) !== fold(f.name) ? f.punjabi : null;

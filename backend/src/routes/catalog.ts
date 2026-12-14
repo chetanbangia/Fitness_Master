@@ -5,6 +5,10 @@ import { requireAdmin, requireUser } from "../auth.js";
 import { CIGARETTES, FORMATS } from "../cigarettes.js";
 import { lookup, usdaFood } from "../foodlookup.js";
 import { JUICES, juicePer100, SUGAR_TSP_G } from "../juices.js";
+import { Prisma } from "@prisma/client";
+import { dishMicros } from "../recipes.js";
+import { resolveLocal } from "../resolve.js";
+import { supplementByName } from "../supplements.js";
 
 /** Food and exercise master lists: everyone can read, admins can edit. */
 export const catalogRouter = Router();
@@ -45,10 +49,10 @@ catalogRouter.get(
   }),
 );
 
-/** Fresh juices with their nutrition per 100 ml (see juices.ts for how they are worked out). */
+/** Fresh juices and milk with their nutrition per 100 ml (see juices.ts for how they are worked out). */
 catalogRouter.get("/juices", (_req, res) => {
   res.set("Cache-Control", "private, max-age=3600");
-  res.json({ juices: JUICES.map((j) => ({ id: j.id, name: j.name, hindi: j.hindi, emoji: j.emoji, note: j.note, shot: !!j.shot, per100: juicePer100(j) })), sugarTspG: SUGAR_TSP_G });
+  res.json({ juices: JUICES.map((j) => ({ id: j.id, group: j.group ?? "juice", name: j.name, hindi: j.hindi, emoji: j.emoji, note: j.note, shot: !!j.shot, per100: juicePer100(j) })), sugarTspG: SUGAR_TSP_G });
 });
 
 catalogRouter.get("/cigarettes", (_req, res) => {
@@ -92,11 +96,19 @@ const idParam = (v: unknown) => {
   return id;
 };
 
+/** A food's vitamins and minerals: its recipe, the supplement label, else by name (Indian food tables). */
+async function withMicros(food: { id: number; name: string; calories: number; unit: string }) {
+  const sup = supplementByName(food.name);
+  const micros =
+    dishMicros(food.name) ?? (sup && Object.keys(sup[6]).length ? sup[6] : null) ?? (await resolveLocal({ name: food.name, calories: food.calories, unit: food.unit }, food.id));
+  return prisma.foodItem.update({ where: { id: food.id }, data: { micros: micros ? (micros as Prisma.InputJsonValue) : Prisma.DbNull } });
+}
+
 catalogRouter.post("/foods", requireAdmin, ah(async (req, res) => {
-  res.status(201).json({ food: await prisma.foodItem.create({ data: foodSchema.parse(req.body) }) });
+  res.status(201).json({ food: await withMicros(await prisma.foodItem.create({ data: foodSchema.parse(req.body) })) });
 }));
 catalogRouter.patch("/foods/:id", requireAdmin, ah(async (req, res) => {
-  res.json({ food: await prisma.foodItem.update({ where: { id: idParam(req.params.id) }, data: foodSchema.partial().parse(req.body) }) });
+  res.json({ food: await withMicros(await prisma.foodItem.update({ where: { id: idParam(req.params.id) }, data: foodSchema.partial().parse(req.body) })) });
 }));
 catalogRouter.delete("/foods/:id", requireAdmin, ah(async (req, res) => {
   // Past logs keep their own copy of name/calories, so deleting is safe

@@ -7,6 +7,7 @@ import { Prisma } from "@prisma/client";
 import { rememberFood } from "./myfoods.js";
 import { asMicros, microsSchema, scaleMicros } from "../micros.js";
 import { juiceById, juiceEntry } from "../juices.js";
+import { resolveLocal } from "../resolve.js";
 import { goalsFor, loadDays } from "../analysis.js";
 import { isSetBased, sessionCalories, sessionMet, sessionMinutes, setsMinutes, summarize, type SetInput } from "../workouts.js";
 
@@ -362,6 +363,8 @@ logsRouter.post(
           if (!b.name || b.calories === undefined) {
             throw new HttpError(400, "Pick a food from the list, or give a name and calories");
           }
+          // Values typed from a label or from the lookup; else worked out from the name (a dish or an Indian food)
+          const micros = scaleMicros(b.micros, 1) ?? (await resolveLocal({ name: b.name, calories: b.calories, quantity: b.quantity, unit: b.unit }));
           entry = await prisma.foodLog.create({
             data: {
               userId,
@@ -374,7 +377,7 @@ logsRouter.post(
               protein: b.protein ?? 0,
               carbs: b.carbs ?? 0,
               fat: b.fat ?? 0,
-              micros: json(scaleMicros(b.micros, 1)),
+              micros: json(micros),
             },
           });
           // Saved to My foods, so it can be added again in one tap
@@ -386,7 +389,7 @@ logsRouter.post(
             protein: b.protein ?? 0,
             carbs: b.carbs ?? 0,
             fat: b.fat ?? 0,
-            micros: scaleMicros(b.micros, 1),
+            micros,
           });
           entry = await prisma.foodLog.update({ where: { id: (entry as { id: string }).id }, data: { userFoodId: saved.id } });
         }

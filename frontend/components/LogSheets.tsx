@@ -102,7 +102,16 @@ function defaultMeal() {
 const COMBOS = "Combos & Thali";
 export const KIND_EMOJI: Record<UserFood["kind"], string> = { salad: "🥗", meal: "🍱", food: "🍽️" };
 /** Hindi and English names people type for the same thing. */
+const SUPPLEMENTS = "Supplements";
+
 const SYNONYMS: Record<string, string[]> = {
+  multivitamin: ["multivitamin", "supplements"],
+  vitamin: ["supplements"],
+  supplement: ["supplements"],
+  tablet: ["supplements"],
+  protein: ["whey", "protein"],
+  whey: ["whey"],
+  creatine: ["creatine"],
   rice: ["chawal"],
   chawal: ["rice"],
   chaval: ["chawal", "rice"],
@@ -246,6 +255,8 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
             }
           />
         </>
+      ) : picked && picked.category === SUPPLEMENTS ? (
+        <SupplementForm item={picked} meal={meal} save={save} busy={busy} error={error} onBack={() => setPicked(null)} />
       ) : picked ? (
         <>
           <Label>{picked.name}</Label>
@@ -293,6 +304,11 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
           <button className="liquid pressable mt-3 w-full rounded-2xl px-4 py-3.5 text-left text-[16px] font-semibold text-accent" onClick={() => setBuilding(true)}>
             🥗 Create a salad or meal
           </button>
+          {!q.trim() && (
+            <button className="liquid pressable mt-2 w-full rounded-2xl px-4 py-3.5 text-left text-[16px] font-semibold text-accent" onClick={() => setQ("supplements")}>
+              💊 Supplements: multivitamins, protein, creatine
+            </button>
+          )}
           {mineShown.length > 0 && <Label>Food list</Label>}
           <div className={mineShown.length ? "" : "mt-3"}>
             <List>
@@ -347,8 +363,8 @@ function DrinkForm({ save, busy, error }: FormProps) {
           { value: "other", label: "Other" },
         ]}
       />
-      {type === "juice" && !plainJuice ? (
-        <JuiceList onPick={setJuice} onPlain={() => setPlainJuice(true)} />
+      {(type === "juice" || type === "milk") && !plainJuice ? (
+        <JuiceList group={type === "milk" ? "milk" : "juice"} onPick={setJuice} onPlain={() => setPlainJuice(true)} />
       ) : (
         <>
       <div className="mt-5 rounded-2xl bg-card p-5">
@@ -384,9 +400,81 @@ function typedMicros(v: Partial<Record<MicroKey, string>>): Micros | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-function LabelMicros({ values, onChange }: { values: Partial<Record<MicroKey, string>>; onChange: (v: Partial<Record<MicroKey, string>>) => void }) {
-  const [open, setOpen] = useState(false);
-  const [more, setMore] = useState(false);
+/**
+ * A supplement from the food list, opened with its label values filled in: they vary between batches, so
+ * every value can be changed to match the pack. Logged as the member's own food, so the edited values are
+ * what My foods offers next time.
+ */
+function SupplementForm({ item, meal, save, busy, error, onBack }: FormProps & { item: FoodItem; meal: string; onBack: () => void }) {
+  const [count, setCount] = useState(1);
+  const [m, setM] = useState({ calories: String(item.calories), protein: String(item.protein), carbs: String(item.carbs), fat: String(item.fat) });
+  const [cm, setCm] = useState<Partial<Record<MicroKey, string>>>(() =>
+    Object.fromEntries(Object.entries(item.micros ?? {}).map(([k, v]) => [k, String(Math.round((v as number) * 1000) / 1000)])),
+  );
+  const powder = item.protein > 0 || /scoop/i.test(item.unit);
+  const known = Object.keys(item.micros ?? {}).length > 0;
+  const per = typedMicros(cm);
+  return (
+    <>
+      <Label>💊 {item.name}</Label>
+      <p className="-mt-1 px-1 text-[13px] leading-snug text-ink2">
+        {known || powder
+          ? "Typical label values: check them against your pack and change any that differ. Your version is saved to My foods."
+          : "Enter the amounts printed on your pack once; they're saved to My foods for next time."}
+      </p>
+      <div className="mt-3 rounded-2xl bg-card p-5">
+        <Stepper value={count} onChange={setCount} step={1} min={1} max={10} format={(v) => `${v} × ${item.unit.replace(/^1 /, "")}`} />
+      </div>
+      {powder && (
+        <>
+          <Label>Per {item.unit.replace(/^1 /, "")}</Label>
+          <List>
+            <Field label="Calories" suffix="kcal" inputMode="decimal" value={m.calories} onChange={(e) => setM({ ...m, calories: e.target.value })} />
+            <Field label="Protein" suffix="g" inputMode="decimal" value={m.protein} onChange={(e) => setM({ ...m, protein: e.target.value })} />
+            <Field label="Carbs" suffix="g" inputMode="decimal" value={m.carbs} onChange={(e) => setM({ ...m, carbs: e.target.value })} />
+            <Field label="Fat" suffix="g" inputMode="decimal" value={m.fat} onChange={(e) => setM({ ...m, fat: e.target.value })} />
+          </List>
+        </>
+      )}
+      <LabelMicros values={cm} onChange={setCm} initiallyOpen={!powder} title={`Vitamins & minerals per ${item.unit.replace(/^1 /, "")}`} />
+      <button className="mt-3 px-1 text-[15px] text-accent" onClick={onBack}>
+        ← Choose another food
+      </button>
+      <ErrorText>{error}</ErrorText>
+      <SaveButton
+        busy={busy}
+        onClick={() =>
+          save("/logs/food", {
+            meal,
+            name: item.name,
+            unit: item.unit,
+            quantity: count,
+            calories: (Number(m.calories) || 0) * count,
+            protein: (num(m.protein) ?? 0) * count,
+            carbs: (num(m.carbs) ?? 0) * count,
+            fat: (num(m.fat) ?? 0) * count,
+            micros: scaleMicros(per, count) ?? undefined,
+          })
+        }
+      />
+    </>
+  );
+}
+
+function LabelMicros({
+  values,
+  onChange,
+  initiallyOpen = false,
+  title,
+}: {
+  values: Partial<Record<MicroKey, string>>;
+  onChange: (v: Partial<Record<MicroKey, string>>) => void;
+  initiallyOpen?: boolean;
+  title?: string;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  // Values already filled in further down the list (a B-complex tablet) show the whole list
+  const [more, setMore] = useState(() => LABEL_REST.some((k) => values[k]));
   const field = (k: MicroKey) => (
     <Field
       key={k}
@@ -401,13 +489,16 @@ function LabelMicros({ values, onChange }: { values: Partial<Record<MicroKey, st
   return (
     <div className="mt-3">
       <button type="button" className="px-1 text-[15px] font-medium text-accent" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {open ? "Hide vitamins & minerals" : "+ Vitamins & minerals (from the label or a supplement)"}
+        {open ? (title ?? "Hide vitamins & minerals") : "+ Vitamins & minerals (from the label or a supplement)"}
       </button>
       {open && (
         <>
-          <p className="mt-1 mb-2 px-1 text-[13px] leading-snug text-ink2">
-            For the whole amount you had. A supplement works too: e.g. &ldquo;Magnesium tablet&rdquo;, 0 kcal, magnesium 250 mg.
-          </p>
+          {!title && (
+            <p className="mt-1 mb-2 px-1 text-[13px] leading-snug text-ink2">
+              For the whole amount you had. A supplement works too: e.g. &ldquo;Magnesium tablet&rdquo;, 0 kcal, magnesium 250 mg.
+            </p>
+          )}
+          {title && <div className="mt-2" />}
           <List>
             {LABEL_FIRST.map(field)}
             {more && LABEL_REST.map(field)}
