@@ -5,7 +5,7 @@ import { requireMember, requireUser } from "../auth.js";
 import { cigaretteById } from "../cigarettes.js";
 import { rememberFood } from "./myfoods.js";
 import { goalsFor, loadDays } from "../analysis.js";
-import { isSetBased, sessionCalories, sessionMet, sessionMinutes, summarize, type SetInput } from "../workouts.js";
+import { isSetBased, sessionCalories, sessionMet, sessionMinutes, setsMinutes, summarize, type SetInput } from "../workouts.js";
 
 export const logsRouter = Router();
 logsRouter.use(requireUser, requireMember);
@@ -88,12 +88,12 @@ const INTENSITY_FACTOR = { low: 0.8, moderate: 1, high: 1.2 } as const;
 
 // ---------- Workouts: sets and gym sessions ----------
 
-/** One set: weight × reps (weights), reps (bodyweight, drills) or a hold in seconds (stretches). */
+/** One set: weight × reps (weights), reps, seconds (holds, timed drills) or reps in a number of seconds. */
 const setSchema = z
   .object({
     weightKg: z.number().min(0).max(600).nullable().optional(),
-    reps: z.number().int().min(1).max(200).nullable().optional(),
-    holdSec: z.number().int().min(5).max(600).nullable().optional(),
+    reps: z.number().int().min(1).max(1000).nullable().optional(),
+    holdSec: z.number().int().min(1).max(3600).nullable().optional(),
   })
   .refine((x) => x.weightKg != null || x.reps != null || x.holdSec != null, "Each set needs a weight, reps or a hold time");
 
@@ -122,18 +122,32 @@ const bodyWeight = async (userId: string) => (await prisma.profile.findUnique({ 
 const timedCalories = (met: number | null, intensity: keyof typeof INTENSITY_MET, minutes: number, weightKg: number) =>
   round((met != null ? met * INTENSITY_FACTOR[intensity] : INTENSITY_MET[intensity]) * weightKg * (minutes / 60), 0);
 
+/**
+ * Time and calories of a log kept in sets. Gym categories count nothing here: the gym session holds
+ * their time. A timed activity logged as sets (30 jumping jacks) gets its time from the sets.
+ */
+async function setTotals(userId: string, category: string | null, met: number | null, intensity: keyof typeof INTENSITY_MET, sets: SetInput[]) {
+  if (isSetBased(category) || !sets.length) return { durationMin: null, caloriesBurned: 0 };
+  const durationMin = setsMinutes(sets);
+  return { durationMin, caloriesBurned: timedCalories(met, intensity, durationMin, await bodyWeight(userId)) };
+}
+
 async function saveExercise(userId: string, b: z.infer<(typeof schemas)["exercise"]>) {
   const ex = await resolveExercise(userId, b);
   const date = parseDay(b.date);
-  if (isSetBased(ex.category)) {
+  if (isSetBased(ex.category) || b.setList?.length) {
     const sets = b.setList ?? [];
+    if (!sets.length) throw new HttpError(400, "Add at least one set");
     // The same exercise again on the same day: add the sets to that entry instead of a second line
     const existing = await prisma.exerciseLog.findFirst({ where: { userId, date, name: ex.name, source: "manual", category: ex.category }, include: withSets });
     if (existing) {
       const all: SetInput[] = [...existing.setList, ...sets];
       await prisma.$transaction([
         prisma.exerciseSet.createMany({ data: setRows(sets, existing.setList.length).map((r) => ({ ...r, exerciseLogId: existing.id })) }),
-        prisma.exerciseLog.update({ where: { id: existing.id }, data: { ...summarize(all), notes: joinNotes(existing.notes, b.notes) } }),
+        prisma.exerciseLog.update({
+          where: { id: existing.id },
+          data: { ...summarize(all), ...(await setTotals(userId, ex.category, ex.met, b.intensity, all)), notes: joinNotes(existing.notes, b.notes) },
+        }),
       ]);
       return prisma.exerciseLog.findUniqueOrThrow({ where: { id: existing.id }, include: withSets });
     }
@@ -149,9 +163,8 @@ async function saveExercise(userId: string, b: z.infer<(typeof schemas)["exercis
         met: ex.met,
         ...summarize(sets),
         setList: { create: setRows(sets) },
-        durationMin: null,
+        ...(await setTotals(userId, ex.category, ex.met, b.intensity, sets)),
         intensity: b.intensity,
-        caloriesBurned: 0, // counted in the gym session
         notes: b.notes,
       },
       include: withSets,
@@ -195,27 +208,42 @@ logsRouter.put(
     const log = await prisma.exerciseLog.findFirst({ where: { id: String(req.params.id), userId }, include: withSets });
     if (!log) throw new HttpError(404, "Entry not found");
     if (log.source !== "manual") throw new HttpError(400, "Imported from the iPhone: change it in the Fitness app");
-    if (isSetBased(log.category) || log.setList.length) {
+    // A timed activity can switch between total time and sets; gym exercises are always sets
+    const toTime = !isSetBased(log.category) && b.durationMin != null && !b.setList?.length;
+    if (!toTime && (isSetBased(log.category) || log.setList.length || b.setList?.length)) {
       const sets = b.setList ?? log.setList;
+      const intensity = b.intensity ?? (log.intensity as keyof typeof INTENSITY_MET);
       await prisma.$transaction([
         ...(b.setList
           ? [prisma.exerciseSet.deleteMany({ where: { exerciseLogId: log.id } }), prisma.exerciseSet.createMany({ data: setRows(b.setList).map((r) => ({ ...r, exerciseLogId: log.id })) })]
           : []),
-        prisma.exerciseLog.update({ where: { id: log.id }, data: { ...summarize(sets), ...(b.notes !== undefined ? { notes: b.notes } : {}) } }),
+        prisma.exerciseLog.update({
+          where: { id: log.id },
+          data: {
+            ...summarize(sets),
+            ...(await setTotals(userId, log.category, log.met, intensity, sets)),
+            intensity,
+            ...(b.notes !== undefined ? { notes: b.notes } : {}),
+          },
+        }),
       ]);
     } else {
       const durationMin = b.durationMin ?? log.durationMin ?? 30;
       const intensity = b.intensity ?? (log.intensity as keyof typeof INTENSITY_MET);
-      await prisma.exerciseLog.update({
-        where: { id: log.id },
-        data: {
-          durationMin,
-          intensity,
-          caloriesBurned: timedCalories(log.met, intensity, durationMin, await bodyWeight(userId)),
-          ...(b.reps !== undefined ? { reps: b.reps } : {}),
-          ...(b.notes !== undefined ? { notes: b.notes } : {}),
-        },
-      });
+      await prisma.$transaction([
+        prisma.exerciseSet.deleteMany({ where: { exerciseLogId: log.id } }),
+        prisma.exerciseLog.update({
+          where: { id: log.id },
+          data: {
+            ...(log.setList.length ? { weightKg: null, holdSec: null, sets: null, reps: null } : {}),
+            durationMin,
+            intensity,
+            caloriesBurned: timedCalories(log.met, intensity, durationMin, await bodyWeight(userId)),
+            ...(b.reps !== undefined ? { reps: b.reps } : {}),
+            ...(b.notes !== undefined ? { notes: b.notes } : {}),
+          },
+        }),
+      ]);
     }
     res.json({ entry: await prisma.exerciseLog.findUniqueOrThrow({ where: { id: log.id }, include: withSets }) });
   }),

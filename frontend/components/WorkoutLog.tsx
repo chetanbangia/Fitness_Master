@@ -11,6 +11,7 @@ import {
   CATEGORY_ORDER,
   doseText,
   durationText,
+  secText,
   EQUIPMENT_LABEL,
   exerciseImage,
   isSetBased,
@@ -311,7 +312,7 @@ function Badge({ children, tone = "fill" }: { children: React.ReactNode; tone?: 
   );
 }
 
-type SetMode = "weight" | "reps" | "hold";
+type SetMode = "weight" | "reps" | "hold" | "both";
 type SetRow = { weight: string; reps: string; hold: string };
 
 const toRows = (sets: ExerciseSet[]): SetRow[] =>
@@ -321,10 +322,12 @@ const toRows = (sets: ExerciseSet[]): SetRow[] =>
 function setMode(item: Item, entry?: ExerciseLog | null): SetMode {
   if (entry?.setList.length) {
     if (entry.setList.some((s) => s.weightKg != null)) return "weight";
-    if (entry.setList.some((s) => s.holdSec != null)) return "hold";
-    return "reps";
+    const reps = entry.setList.some((s) => s.reps != null);
+    const hold = entry.setList.some((s) => s.holdSec != null);
+    return reps && hold ? "both" : hold ? "hold" : "reps";
   }
   if (isWeighted(item.category)) return "weight";
+  if (!isSetBased(item.category)) return "reps";
   if (isStretch(item.category)) return item.reps ? "reps" : "hold";
   return "reps";
 }
@@ -332,8 +335,21 @@ function setMode(item: Item, entry?: ExerciseLog | null): SetMode {
 function defaultRows(mode: SetMode, item: Item): SetRow[] {
   if (mode === "weight") return [{ weight: "", reps: "10", hold: "" }];
   if (mode === "hold") return Array.from({ length: 2 }, () => ({ weight: "", reps: "", hold: String(item.holdSec ?? 30) }));
-  return Array.from({ length: 3 }, () => ({ weight: "", reps: String(item.reps ?? 12), hold: "" }));
+  return Array.from({ length: isSetBased(item.category) ? 3 : 1 }, () => ({ weight: "", reps: String(item.reps ?? (isSetBased(item.category) ? 12 : 30)), hold: "" }));
 }
+
+/** Switching how sets are counted keeps what was typed and fills the new field with a sensible start. */
+function rowsForMode(mode: SetMode, rows: SetRow[], item: Item): SetRow[] {
+  const reps = String(item.reps ?? 12);
+  const hold = String(item.holdSec ?? 30);
+  return rows.map((r) => ({
+    ...r,
+    reps: (mode === "reps" || mode === "both" || mode === "weight") && !r.reps.trim() ? reps : r.reps,
+    hold: (mode === "hold" || mode === "both") && !r.hold.trim() ? hold : r.hold,
+  }));
+}
+
+const MODE_LABEL: Record<SetMode, string> = { weight: "Sets · weight and reps", reps: "Sets · reps", hold: "Sets · time", both: "Sets · reps and time" };
 
 /** Rows to sets; an error names the first set that is not filled in. */
 function parseRows(mode: SetMode, rows: SetRow[]): { sets: ExerciseSet[]; error: string } {
@@ -343,18 +359,23 @@ function parseRows(mode: SetMode, rows: SetRow[]): { sets: ExerciseSet[]; error:
     const reps = r.reps.trim() === "" ? null : Math.round(Number(r.reps));
     const hold = r.hold.trim() === "" ? null : Math.round(Number(r.hold));
     const n = i + 1;
-    if (mode === "weight") {
+    if (mode === "both") {
+      if (reps == null && hold == null) continue;
+      if (reps != null && (!(reps >= 1) || reps > 1000)) return { sets, error: `Set ${n}: reps between 1 and 1000` };
+      if (hold != null && (!(hold >= 1) || hold > 3600)) return { sets, error: `Set ${n}: time between 1 second and 60 minutes` };
+      sets.push({ weightKg: null, reps, holdSec: hold });
+    } else if (mode === "weight") {
       if (w == null && reps == null) continue; // empty row: skipped
       if (w == null || !(w >= 0) || w > 600) return { sets, error: `Set ${n}: add the weight in kg` };
       if (reps == null || !(reps >= 1) || reps > 200) return { sets, error: `Set ${n}: add the reps` };
       sets.push({ weightKg: w, reps, holdSec: null });
     } else if (mode === "hold") {
       if (hold == null) continue;
-      if (!(hold >= 5) || hold > 600) return { sets, error: `Set ${n}: hold between 5 and 600 seconds` };
+      if (!(hold >= 1) || hold > 3600) return { sets, error: `Set ${n}: time between 1 second and 60 minutes` };
       sets.push({ weightKg: null, reps: null, holdSec: hold });
     } else {
       if (reps == null) continue;
-      if (!(reps >= 1) || reps > 200) return { sets, error: `Set ${n}: reps between 1 and 200` };
+      if (!(reps >= 1) || reps > 1000) return { sets, error: `Set ${n}: reps between 1 and 1000` };
       sets.push({ weightKg: null, reps, holdSec: null });
     }
   }
@@ -374,8 +395,11 @@ function ExerciseLogger({
   const [detail, setDetail] = useState<ExerciseDetail | null>(item.id > 0 ? detailCache.get(item.id) ?? null : null);
   const [allSteps, setAllSteps] = useState(false);
   const apple = entry?.source === "apple";
-  const setBased = !apple && (isSetBased(item.category) || (entry?.setList.length ?? 0) > 0);
-  const mode = setMode(item, entry);
+  const gymSets = isSetBased(item.category);
+  // Timed activities (cardio, sport, yoga) can be logged by total time or, with no clock, in sets of reps
+  const [bySets, setBySets] = useState(gymSets || (entry?.setList.length ?? 0) > 0);
+  const setBased = !apple && bySets;
+  const [mode, setModeState] = useState<SetMode>(() => setMode(item, entry));
   const rounds = item.category === "Yoga & Pilates" && !!(item.reps ?? entry?.reps);
 
   const [rows, setRows] = useState<SetRow[]>(() =>
@@ -412,13 +436,17 @@ function ExerciseLogger({
   const parsed = parseRows(mode, rows);
 
   const setRow = (i: number, patch: Partial<SetRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const changeMode = (m: SetMode) => {
+    setModeState(m);
+    setRows(rowsForMode(m, rows, item));
+  };
   const addSet = () => setRows([...rows, rows.length ? { ...rows[rows.length - 1] } : defaultRows(mode, item)[0]]);
 
   const submit = () => {
     setFormError("");
     if (setBased) {
       if (parsed.error) return setFormError(parsed.error);
-      const body = { setList: parsed.sets, notes: notes.trim() || (entry ? null : undefined) };
+      const body = { setList: parsed.sets, ...(gymSets ? {} : { intensity }), notes: notes.trim() || (entry ? null : undefined) };
       return entry
         ? save(`/logs/exercise/${entry.id}`, body, "PUT")
         : save("/logs/exercise", { exerciseId: item.id > 0 ? item.id : undefined, userExerciseId: item.userExerciseId, ...body });
@@ -436,6 +464,7 @@ function ExerciseLogger({
   const valid = parseRows(mode, rows).sets;
   const volume = mode === "weight" ? valid.reduce((s, x) => s + (x.weightKg ?? 0) * (x.reps ?? 0), 0) : 0;
   const bestMax = mode === "weight" ? Math.max(0, ...valid.map((x) => e1rm(x.weightKg ?? 0, x.reps ?? 1))) : 0;
+  const estMinutes = valid.reduce((t, x) => t + (x.holdSec ?? (x.reps ?? 0) * 2), 0) / 60; // same estimate as the server
 
   return (
     <div>
@@ -499,9 +528,38 @@ function ExerciseLogger({
         </>
       )}
 
+      {!apple && !gymSets && (
+        <>
+          <Label>Log it by</Label>
+          <Segmented
+            value={bySets ? "sets" : "time"}
+            onChange={(v) => setBySets(v === "sets")}
+            options={[
+              { value: "time", label: "Total time" },
+              { value: "sets", label: "Sets & reps" },
+            ]}
+          />
+        </>
+      )}
+
+      {setBased && mode !== "weight" && (
+        <>
+          <Label>Count each set in</Label>
+          <Segmented
+            value={mode}
+            onChange={changeMode}
+            options={[
+              { value: "reps", label: "Reps" },
+              { value: "hold", label: "Time" },
+              { value: "both", label: "Reps + time" },
+            ]}
+          />
+        </>
+      )}
+
       {setBased && (
         <>
-          <Label>{mode === "weight" ? "Sets · weight and reps" : mode === "hold" ? "Sets · seconds held" : "Sets · reps"}</Label>
+          <Label>{MODE_LABEL[mode]}</Label>
           <div className="surface rounded-[18px] p-3">
             {(fromLast || lift?.best) && (
               <p className="px-1 pb-2.5 text-[13px] leading-snug text-ink2">
@@ -519,10 +577,10 @@ function ExerciseLogger({
                       <span className="text-ink2">×</span>
                     </>
                   )}
-                  {mode === "hold" ? (
-                    <SetInput label={`Set ${i + 1} seconds`} value={r.hold} onChange={(v) => setRow(i, { hold: v })} suffix="sec" placeholder="30" />
-                  ) : (
-                    <SetInput label={`Set ${i + 1} reps`} value={r.reps} onChange={(v) => setRow(i, { reps: v })} suffix="reps" placeholder="10" />
+                  {mode !== "hold" && <SetInput label={`Set ${i + 1} reps`} value={r.reps} onChange={(v) => setRow(i, { reps: v })} suffix="reps" placeholder="10" />}
+                  {mode === "both" && <span className="text-[13px] text-ink2">in</span>}
+                  {(mode === "hold" || mode === "both") && (
+                    <SetInput label={`Set ${i + 1} seconds`} value={r.hold} onChange={(v) => setRow(i, { hold: v })} suffix="sec" placeholder={mode === "both" ? "—" : "30"} />
                   )}
                   <button
                     type="button"
@@ -543,15 +601,38 @@ function ExerciseLogger({
               <p className="mt-2.5 text-center text-[13px] text-ink2">
                 {valid.length} {valid.length === 1 ? "set" : "sets"}
                 {mode === "weight" && volume > 0 && <> · {Math.round(volume).toLocaleString("en-IN")} kg lifted in total · best ≈ {Math.round(bestMax)} kg one-rep max</>}
-                {mode === "reps" && <> · {valid.reduce((s, x) => s + (x.reps ?? 0), 0)} reps in total</>}
-                {mode === "hold" && <> · {valid.reduce((s, x) => s + (x.holdSec ?? 0), 0)} s held{item.perSide ? " (each side)" : ""}</>}
+                {(mode === "reps" || mode === "both") && <> · {valid.reduce((s, x) => s + (x.reps ?? 0), 0)} reps in total</>}
+                {(mode === "hold" || mode === "both") && valid.some((x) => x.holdSec) && (
+                  <> · {secText(valid.reduce((s, x) => s + (x.holdSec ?? 0), 0))}{item.perSide ? " (each side)" : ""}</>
+                )}
               </p>
             )}
           </div>
-          {!entry && (
+          {gymSets ? (
+            !entry && (
+              <p className="px-1 pt-2 text-[13px] leading-snug text-ink2">
+                No time needed here: add when you arrived and left the gym once, and it counts the whole session.
+              </p>
+            )
+          ) : (
             <p className="px-1 pt-2 text-[13px] leading-snug text-ink2">
-              No time needed here: add when you arrived and left the gym once, and it counts the whole session.
+              {mode === "reps" ? "No clock needed: " : ""}counted as about {durationText(Math.max(1, Math.round(estMinutes)))} of exercise
+              {mode !== "hold" && valid.some((x) => x.holdSec == null) ? " (≈ 2 s a rep where no time is given)" : ""}.
             </p>
+          )}
+          {!gymSets && (
+            <>
+              <Label>Effort</Label>
+              <Segmented
+                value={intensity}
+                onChange={setIntensity}
+                options={[
+                  { value: "low", label: "Easy" },
+                  { value: "moderate", label: "Moderate" },
+                  { value: "high", label: "Hard" },
+                ]}
+              />
+            </>
           )}
         </>
       )}
