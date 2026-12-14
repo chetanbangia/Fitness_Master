@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api, type DayLog, type Profile, type Effects, type Forecast, type Strength, type Summary, type Targets, type User } from "@/lib/api";
+import { setsText } from "@/lib/workout";
 import { ACTIVITY_META, GOAL_META, MACRO_COLORS, MacroBar, TargetsGrid, WaterSteps } from "@/components/Targets";
 import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokeDetail, smokeLine } from "@/lib/harms";
 import { useAuth } from "@/lib/auth";
@@ -423,7 +424,7 @@ function DayFocus({ id, name, profile, targets }: { id: string; name: string; pr
               <Row
                 key={e.id}
                 label={e.name}
-                detail={[e.weightKg != null && `${e.weightKg} kg × ${e.reps ?? 1}${e.sets ? ` × ${e.sets} sets` : ""}`, e.muscle?.split(" · ")[0], e.source === "apple" && "iPhone", `${e.durationMin} min · ${e.intensity}`, e.notes].filter(Boolean).join(" · ")}
+                detail={[setsText(e), e.muscle?.split(" · ")[0], e.source === "apple" && "iPhone", `${e.durationMin} min · ${e.intensity}`, e.notes].filter(Boolean).join(" · ")}
                 value={`${e.caloriesBurned} kcal`}
               />
             ))}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api, type DayLog, type Summary } from "@/lib/api";
+import { setsText } from "@/lib/workout";
 import { dayTitle, shiftDay, timeAgo, today } from "@/lib/date";
 import { useAuth } from "@/lib/auth";
 import { COMPONENT_META } from "@/lib/meta";
@@ -394,7 +395,7 @@ function Entries({
                 key={e.id}
                 icon={<KindIcon kind="exercise" size={36} />}
                 label={e.name}
-                detail={[e.weightKg != null && `${e.weightKg} kg × ${e.reps ?? 1}${e.sets ? ` × ${e.sets} sets` : ""}`, e.muscle?.split(" · ")[0], e.source === "apple" && "Fitness app", `${e.durationMin} min · ${e.intensity}`, e.notes].filter(Boolean).join(" · ")}
+                detail={[setsText(e), e.muscle?.split(" · ")[0], e.source === "apple" && "Fitness app", `${e.durationMin} min · ${e.intensity}`, e.notes].filter(Boolean).join(" · ")}
                 value={`${e.caloriesBurned} kcal`}
                 onClick={() => onDelete("exercise", e.id, e.name)}
               />

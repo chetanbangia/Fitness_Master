@@ -62,6 +62,8 @@ const schemas = {
     weightKg: z.number().min(0).max(600).optional(),
     reps: z.number().int().min(1).max(100).optional(),
     sets: z.number().int().min(1).max(30).optional(),
+    /** Stretches: seconds each hold */
+    holdSec: z.number().int().min(5).max(600).optional(),
     intensity: z.enum(["low", "moderate", "high"]),
     notes: z.string().trim().max(500).optional(),
   }),
@@ -237,8 +239,10 @@ logsRouter.post(
             name,
             muscle,
             weightKg: b.weightKg ?? null,
-            reps: b.weightKg != null ? (b.reps ?? 1) : null,
-            sets: b.weightKg != null ? (b.sets ?? null) : null,
+            // Bodyweight moves and stretches have reps or holds and sets without a weight
+            reps: b.reps ?? (b.weightKg != null ? 1 : null),
+            sets: b.sets ?? null,
+            holdSec: b.holdSec ?? null,
             durationMin: b.durationMin,
             intensity: b.intensity,
             caloriesBurned: round(met * weight * (b.durationMin / 60), 0),

@@ -14,6 +14,7 @@ export const MUSCLES: { group: string; lower?: boolean; parts: string[] }[] = [
   { group: "Glutes", lower: true, parts: ["Gluteus maximus", "Gluteus medius", "Gluteus minimus"] },
   { group: "Hips", lower: true, parts: ["Adductors (inner thigh)", "Abductors (outer hip)", "Hip flexors"] },
   { group: "Calves", lower: true, parts: ["Gastrocnemius", "Soleus", "Tibialis anterior"] },
+  { group: "Neck", parts: ["Front of neck", "Back & sides of neck"] },
   { group: "Core", parts: ["Upper abs", "Lower abs", "Obliques", "Transverse abdominis"] },
   { group: "Full body", parts: ["Compound (several muscles)"] },
 ];

@@ -587,7 +587,9 @@ function Lists() {
 
   if (!foods || !exercises) return <div className="flex justify-center py-20"><Spinner /></div>;
   const s = q.trim().toLowerCase();
-  const items: (FoodItem | Exercise)[] = (kind === "foods" ? foods : exercises).filter((x) => !s || x.name.toLowerCase().includes(s));
+  const matches: (FoodItem | Exercise)[] = (kind === "foods" ? foods : exercises).filter((x) => !s || x.name.toLowerCase().includes(s));
+  // The exercise library has 900+ entries: show the first 150 and let search narrow it down
+  const items = matches.slice(0, 150);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setEditing({ ...editing!, [k]: e.target.value });
 
   return (
@@ -616,10 +618,11 @@ function Lists() {
               label={x.name}
               detail={"unit" in x ? `${x.unit} · ${x.calories} kcal · P ${x.protein} g` : `${x.category} · MET ${x.met}`}
               chevron
-              onClick={() => { setError(""); setEditing({ ...x }); }}
+              onClick={() => { setError(""); setEditing("unit" in x ? { ...x } : { id: x.id, name: x.name, met: x.met, category: x.category }); }}
             />
           ))}
         </List>
+        {matches.length > items.length && <p className="px-1 pt-2.5 text-[13px] text-ink2">Showing 150 of {matches.length}. Search to find the rest.</p>}
       </Section>
       <Sheet open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Edit" : kind === "foods" ? "New Food" : "New Exercise"}>
         {editing && (
