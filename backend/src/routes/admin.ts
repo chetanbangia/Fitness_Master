@@ -5,8 +5,9 @@ import { z } from "zod";
 import { addDays, ah, formatDay, HttpError, newApiKey, newInviteCode, parseDay, prisma } from "../lib.js";
 import { publicUser, requireAdmin, requireUser } from "../auth.js";
 import { analyze } from "../analysis.js";
+import { forecast } from "../forecast.js";
 import { getDay } from "./logs.js";
-import { parseRange } from "./analysis.js";
+import { parseForecast, parseRange } from "./analysis.js";
 import { passwordSchema } from "./auth.js";
 import { targetsFor } from "../targets.js";
 
@@ -93,6 +94,7 @@ adminRouter.get(
           avgWaterMl: a.summary.averages.waterMl,
           avgSteps: a.summary.averages.steps,
           cigarettes: a.summary.totals.cigarettes,
+          tarMg: a.summary.totals.tarMg,
           standardDrinks: a.summary.totals.standardDrinks,
           shortSleepNights: nights.filter((d) => d.sleepHours! < sleepGoal).length,
           sleepDebtHours: Math.round(nights.reduce((s, d) => s + Math.max(0, sleepGoal - d.sleepHours!), 0) * 10) / 10,
@@ -179,6 +181,16 @@ adminRouter.get(
     await assertShared(id);
     const { days, end } = parseRange(req.query);
     res.json(await analyze(id, end, days));
+  }),
+);
+
+adminRouter.get(
+  "/users/:id/forecast",
+  ah(async (req, res) => {
+    const id = String(req.params.id);
+    await assertShared(id);
+    const { days, today } = parseForecast(req.query);
+    res.json(await forecast(id, today, days));
   }),
 );
 

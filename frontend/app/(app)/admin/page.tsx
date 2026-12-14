@@ -168,6 +168,7 @@ interface Week {
   avgWaterMl: number | null;
   avgSteps: number | null;
   cigarettes: number;
+  tarMg: number;
   standardDrinks: number;
   shortSleepNights: number;
   sleepDebtHours: number;
@@ -207,7 +208,7 @@ function MemberCard({ u, onOpen }: { u: AdminUser; onOpen: () => void }) {
   const w = u.week!;
   const t = u.targets;
   const habits: [string, string, string, boolean][] = [
-    ["🚬", w.cigarettes ? `${w.cigarettes} cigarettes` : "No smoking", w.cigarettes ? `−${minutesText(w.cigarettes * MIN_LIFE_PER_CIGARETTE)} of life` : "✓", w.cigarettes > 0],
+    ["🚬", w.cigarettes ? `${w.cigarettes} cigarettes` : "No smoking", w.cigarettes ? `−${minutesText(w.cigarettes * MIN_LIFE_PER_CIGARETTE)} · ${(w.tarMg / 1000).toFixed(1)} g tar` : "✓", w.cigarettes > 0],
     ["🥃", w.standardDrinks ? `${w.standardDrinks} std drinks` : "No alcohol", w.standardDrinks ? `+${Math.round(w.standardDrinks * KCAL_PER_STD_DRINK)} empty kcal` : "✓", w.standardDrinks > 0],
     ["😴", w.shortSleepNights ? `${w.shortSleepNights} short ${w.shortSleepNights === 1 ? "night" : "nights"}` : "Sleep on track", w.shortSleepNights ? `${w.sleepDebtHours} h sleep debt` : "✓", w.shortSleepNights > 0],
   ];

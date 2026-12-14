@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { ah, HttpError, prisma } from "../lib.js";
 import { requireAdmin, requireUser } from "../auth.js";
+import { CIGARETTES, FORMATS } from "../cigarettes.js";
 
 /** Food and exercise master lists: everyone can read, admins can edit. */
 export const catalogRouter = Router();
@@ -26,6 +27,10 @@ catalogRouter.get(
     res.json({ exercises: await prisma.exercise.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }] }) });
   }),
 );
+
+catalogRouter.get("/cigarettes", (_req, res) => {
+  res.json({ cigarettes: CIGARETTES, formats: FORMATS });
+});
 
 const foodSchema = z.object({
   name: z.string().trim().min(1).max(120),

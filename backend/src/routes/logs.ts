@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { ah, formatDay, HttpError, parseDay, prisma, round } from "../lib.js";
 import { requireMember, requireUser } from "../auth.js";
+import { cigaretteById } from "../cigarettes.js";
 
 export const logsRouter = Router();
 logsRouter.use(requireUser, requireMember);
@@ -37,6 +38,12 @@ const schemas = {
     date: day,
     type: z.enum(["cigarette", "bidi", "vape", "hookah", "other"]),
     count: z.number().int().min(1).max(100),
+    /** A cigarette from GET /catalog/cigarettes, or "pack" with the values printed on the pack. */
+    product: z.string().max(60).optional(),
+    productName: z.string().trim().min(1).max(80).optional(),
+    nicotineMg: z.number().min(0).max(5).optional(),
+    tarMg: z.number().min(0).max(100).optional(),
+    coMg: z.number().min(0).max(60).optional(),
   }),
   exercise: z.object({
     date: day,
@@ -129,7 +136,33 @@ logsRouter.post(
       }
       case "smoking": {
         const b = schemas.smoking.parse(req.body);
-        entry = await prisma.smokingLog.create({ data: { userId, ...b, date: parseDay(b.date) } });
+        let product: { product: string; productName: string; nicotineMg: number | null; tarMg: number | null; coMg: number | null } | null = null;
+        if (b.product === "pack") {
+          if (b.nicotineMg === undefined && b.tarMg === undefined && b.coMg === undefined) {
+            throw new HttpError(400, "Enter at least one value from the pack");
+          }
+          product = {
+            product: "pack",
+            productName: b.productName ?? "From the pack",
+            nicotineMg: b.nicotineMg ?? null,
+            tarMg: b.tarMg ?? null,
+            coMg: b.coMg ?? null,
+          };
+        } else if (b.product) {
+          const c = cigaretteById(b.product);
+          if (!c) throw new HttpError(400, "Unknown cigarette");
+          product = { product: c.id, productName: c.name, nicotineMg: c.nicotineMg, tarMg: c.tarMg, coMg: c.coMg };
+        }
+        entry = await prisma.smokingLog.create({
+          data: {
+            userId,
+            date: parseDay(b.date),
+            // The product decides cigarette vs bidi
+            type: product && product.product !== "pack" ? cigaretteById(product.product)!.type : b.type,
+            count: b.count,
+            ...product,
+          },
+        });
         break;
       }
       case "exercise": {

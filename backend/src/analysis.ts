@@ -17,6 +17,7 @@
  */
 import { addDays, formatDay, parseDay, prisma, round } from "./lib.js";
 import { targetsFor } from "./targets.js";
+import { FORMATS } from "./cigarettes.js";
 
 export const WEIGHTS = {
   nutrition: 0.2,
@@ -41,6 +42,9 @@ export interface DayStats {
   waterMl: number;
   standardDrinks: number;
   cigarettes: number;
+  /** Tar and blood nicotine from cigarettes and bidis that day (per-stick values of what was logged). */
+  tarMg: number;
+  nicotineMg: number;
   exerciseMin: number;
   steps: number | null;
   sleepHours: number | null;
@@ -49,7 +53,7 @@ export interface DayStats {
   weightKg: number | null;
 }
 
-interface Goals {
+export interface Goals {
   calorieGoal: number;
   stepGoal: number;
   waterGoalMl: number;
@@ -63,9 +67,9 @@ interface Goals {
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
 
 export const HEAVY_DRINKING_DAY = 6; // standard drinks
-const KCAL_PER_KG = 7700;
+export const KCAL_PER_KG = 7700;
 
-function nutritionScore(cal: number, goal: number, protein: number, proteinGoal: number | null) {
+export function nutritionScore(cal: number, goal: number, protein: number, proteinGoal: number | null) {
   if (cal <= 0) return null;
   const ratio = cal / goal;
   let calScore: number;
@@ -88,17 +92,17 @@ export function bmr(p: { age: number | null; gender: string | null; heightCm: nu
   const base = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age;
   return Math.round(base + (p.gender === "male" ? 5 : p.gender === "female" ? -161 : -78));
 }
-function hydrationScore(ml: number, goal: number, logged: boolean) {
+export function hydrationScore(ml: number, goal: number, logged: boolean) {
   return logged ? clamp((ml / goal) * 100) : null;
 }
-function activityScore(exerciseMin: number, steps: number | null, stepGoal: number) {
+export function activityScore(exerciseMin: number, steps: number | null, stepGoal: number) {
   const ex = clamp((exerciseMin / 30) * 100);
   if (steps == null) return ex;
   const st = clamp((steps / stepGoal) * 100);
   // Whichever is better counts more: a long walk day or a gym day are both "active"
   return round(Math.max(ex, st) * 0.7 + Math.min(ex, st) * 0.3, 0);
 }
-function sleepScore(h: number | null, goal: number) {
+export function sleepScore(h: number | null, goal: number) {
   if (h == null) return null;
   const low = goal - 0.5;
   const high = goal + 1.5;
@@ -106,14 +110,14 @@ function sleepScore(h: number | null, goal: number) {
   const off = h < low ? low - h : h - high;
   return clamp(100 - off * 25);
 }
-function alcoholScore(sd: number) {
+export function alcoholScore(sd: number) {
   if (sd <= 0) return 100;
   if (sd <= 1) return 80;
   if (sd <= 2) return 60;
   if (sd <= 4) return 35;
   return 10;
 }
-function smokingScore(c: number) {
+export function smokingScore(c: number) {
   if (c <= 0) return 100;
   if (c <= 2) return 60;
   if (c <= 5) return 40;
@@ -121,7 +125,7 @@ function smokingScore(c: number) {
   return 0;
 }
 
-function weightedScore(c: Record<Component, number | null>) {
+export function weightedScore(c: Record<Component, number | null>) {
   let sum = 0;
   let w = 0;
   for (const k of Object.keys(WEIGHTS) as Component[]) {
@@ -133,7 +137,7 @@ function weightedScore(c: Record<Component, number | null>) {
   return w === 0 ? null : Math.round(sum / w);
 }
 
-async function loadDays(userId: string, from: Date, to: Date, goals: Goals): Promise<DayStats[]> {
+export async function loadDays(userId: string, from: Date, to: Date, goals: Goals): Promise<DayStats[]> {
   const where = { userId, date: { gte: from, lte: to } };
   const [food, drinks, alcohol, smoking, exercise, other, checkins, metrics] = await Promise.all([
     prisma.foodLog.findMany({ where }),
@@ -163,6 +167,11 @@ async function loadDays(userId: string, from: Date, to: Date, goals: Goals): Pro
     const waterMl = dr.filter((r) => r.type !== "soft_drink").reduce((s, r) => s + r.quantityMl, 0);
     const standardDrinks = al.reduce((s, r) => s + r.standardDrinks, 0);
     const cigarettes = sm.reduce((s, r) => s + r.count, 0);
+    // Older logs have no product: count them as a king-size cigarette or a bidi
+    const sticks = sm.filter((r) => r.type === "cigarette" || r.type === "bidi");
+    const fallback = (r: (typeof sm)[number]) => (r.type === "bidi" ? FORMATS.bidi : FORMATS.king);
+    const tarMg = sticks.reduce((s, r) => s + r.count * (r.tarMg ?? fallback(r).tarMg), 0);
+    const nicotineMg = sticks.reduce((s, r) => s + r.count * (r.nicotineMg ?? fallback(r).nicotineMg), 0);
     const manualExercise = ex.reduce((s, r) => s + r.durationMin, 0);
     // Manual gym logs and iPhone workouts often describe the same session: take the larger, don't add
     const exerciseMin = Math.max(manualExercise, mt.exercise_minutes ?? 0);
@@ -201,6 +210,8 @@ async function loadDays(userId: string, from: Date, to: Date, goals: Goals): Pro
       waterMl: round(waterMl, 0),
       standardDrinks: round(standardDrinks, 1),
       cigarettes,
+      tarMg: round(tarMg, 0),
+      nicotineMg: round(nicotineMg, 1),
       exerciseMin: round(exerciseMin, 0),
       steps: steps == null ? null : Math.round(steps),
       sleepHours: sleepHours == null ? null : round(sleepHours, 1),
@@ -242,6 +253,7 @@ function summarize(days: DayStats[]) {
     totals: {
       standardDrinks: round(sum(days.map((d) => d.standardDrinks)), 1),
       cigarettes: sum(days.map((d) => d.cigarettes)),
+      tarMg: round(sum(days.map((d) => d.tarMg)), 0),
       exerciseMin: round(sum(days.map((d) => d.exerciseMin)), 0),
       caloriesBurned: round(sum(days.map((d) => d.caloriesBurned)), 0),
     },
@@ -309,7 +321,7 @@ function buildInsights(
       tone: diff < 0 ? "good" : "warn",
       title: "Smoking",
       text:
-        `${cur.totals.cigarettes} cigarettes in ${n} days (≈${round(cur.totals.cigarettes / n, 1)}/day). ` +
+        `${cur.totals.cigarettes} cigarettes in ${n} days (≈${round(cur.totals.cigarettes / n, 1)}/day), ≈${round(cur.totals.tarMg / 1000, 2)} g of tar into your lungs. ` +
         (prev.totals.cigarettes > 0
           ? diff < 0
             ? `That's ${-diff} fewer than the previous period. Keep cutting down!`
@@ -493,13 +505,10 @@ interface Body {
   weightChangeKg: number | null;
 }
 
-export async function analyze(userId: string, endDay: string, days: number) {
-  const to = parseDay(endDay);
-  const from = addDays(to, -(days - 1));
-  const prevTo = addDays(from, -1);
-  const prevFrom = addDays(prevTo, -(days - 1));
+type ProfileRow = Awaited<ReturnType<typeof prisma.profile.findUnique>>;
 
-  const profile = await prisma.profile.findUnique({ where: { userId } });
+/** Daily goals from the profile, with the protein target from the member's plan. */
+export function goalsFor(profile: ProfileRow): Goals {
   const goals: Goals = {
     calorieGoal: profile?.calorieGoal ?? 2000,
     stepGoal: profile?.stepGoal ?? 8000,
@@ -515,6 +524,17 @@ export async function analyze(userId: string, endDay: string, days: number) {
   } else if (profile?.weightKg) {
     goals.proteinG = Math.round(profile.weightKg * 0.83);
   }
+  return goals;
+}
+
+export async function analyze(userId: string, endDay: string, days: number) {
+  const to = parseDay(endDay);
+  const from = addDays(to, -(days - 1));
+  const prevTo = addDays(from, -1);
+  const prevFrom = addDays(prevTo, -(days - 1));
+
+  const profile = await prisma.profile.findUnique({ where: { userId } });
+  const goals = goalsFor(profile);
 
   const [cur, prev] = await Promise.all([loadDays(userId, from, to, goals), loadDays(userId, prevFrom, prevTo, goals)]);
   const curSum = summarize(cur);

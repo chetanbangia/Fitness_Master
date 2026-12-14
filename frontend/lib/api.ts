@@ -138,7 +138,30 @@ export interface Exercise {
 export interface FoodLog { id: string; meal: string; name: string; quantity: number; unit: string; calories: number; protein: number; carbs: number; fat: number }
 export interface DrinkLog { id: string; type: string; quantityMl: number }
 export interface AlcoholLog { id: string; drinkType: string; pegs: number; pegMl: number; abv: number; standardDrinks: number }
-export interface SmokingLog { id: string; type: string; count: number }
+export interface SmokingLog {
+  id: string;
+  type: string;
+  count: number;
+  product: string | null;
+  productName: string | null;
+  /** Per stick */
+  nicotineMg: number | null;
+  tarMg: number | null;
+  coMg: number | null;
+}
+
+/** A cigarette from GET /catalog/cigarettes: smoke per stick, as people actually smoke. */
+export interface Cigarette {
+  id: string;
+  name: string;
+  format: string;
+  type: "cigarette" | "bidi";
+  label: string;
+  nicotineMg: number;
+  tarMg: number;
+  coMg: number;
+  note: string;
+}
 export interface ExerciseLog { id: string; name: string; durationMin: number; intensity: string; caloriesBurned: number; notes: string | null; source: "manual" | "apple" }
 export interface OtherActivity { id: string; name: string; durationMin: number | null; notes: string | null }
 export interface Checkin { sleepHours: number | null; mood: number | null; stress: number | null; weightKg: number | null; notes: string | null }
@@ -170,6 +193,8 @@ export interface DayStats {
   waterMl: number;
   standardDrinks: number;
   cigarettes: number;
+  tarMg: number;
+  nicotineMg: number;
   exerciseMin: number;
   steps: number | null;
   sleepHours: number | null;
@@ -201,7 +226,7 @@ export interface Summary {
     score: number | null;
     components: Record<Component, number | null>;
     daysLogged: number;
-    totals: { standardDrinks: number; cigarettes: number; exerciseMin: number; caloriesBurned: number };
+    totals: { standardDrinks: number; cigarettes: number; tarMg: number; exerciseMin: number; caloriesBurned: number };
     perWeek: { standardDrinks: number; cigarettes: number; exerciseMin: number };
     averages: {
       calories: number | null;
@@ -221,3 +246,72 @@ export interface Summary {
   previous: { score: number | null; daysLogged: number; totals: Summary["summary"]["totals"] };
   insights: Insight[];
 }
+
+// ---------- Forecast ----------
+
+export interface ForecastDay {
+  date: string;
+  score: number | null;
+  scoreLow: number | null;
+  scoreHigh: number | null;
+  weightKg: number | null;
+  weightLow: number | null;
+  weightHigh: number | null;
+  sleepHours: number | null;
+  sleepDebt: number | null;
+  steps: number | null;
+  exerciseMin: number;
+  calories: number | null;
+  protein: number | null;
+  waterMl: number | null;
+  standardDrinks: number;
+  cigarettes: number;
+}
+
+export interface ForecastScenario {
+  days: ForecastDay[];
+  avgScore: number | null;
+  weightChangeKg: number | null;
+  sleepDebtEnd: number | null;
+  cigarettes: number;
+  lifeLostMin: number;
+  tarG: number;
+  standardDrinks: number;
+}
+
+interface ForecastBase {
+  horizon: number;
+  basedOn: { from: string; to: string };
+  daysLogged: number;
+  minDays: number;
+}
+
+export type Forecast =
+  | (ForecastBase & { ready: false })
+  | (ForecastBase & {
+      ready: true;
+      confidence: "low" | "medium" | "high";
+      today: string;
+      startWeightKg: number | null;
+      weight: {
+        method: "scale" | "energy" | null;
+        kgPerWeek: number | null;
+        balanceKcal: number | null;
+        burnKcal: number | null;
+        intakeKcal: number | null;
+        weighIns: number;
+      };
+      sleepDebtNow: number | null;
+      habits: {
+        calories: number | null;
+        protein: number | null;
+        sleepHours: number | null;
+        steps: number | null;
+        exerciseMin: number | null;
+        waterMl: number | null;
+        drinksPerWeek: number;
+        cigarettesPerDay: number;
+      };
+      scenarios: { current: ForecastScenario; plan: ForecastScenario };
+      alerts: { tone: "good" | "warn" | "info"; title: string; text: string }[];
+    });

@@ -2,12 +2,13 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { api, type DayLog, type Profile, type Summary, type Targets, type User } from "@/lib/api";
+import { api, type DayLog, type Profile, type Forecast, type Summary, type Targets, type User } from "@/lib/api";
 import { ACTIVITY_META, GOAL_META, MACRO_COLORS, MacroBar, TargetsGrid, WaterSteps } from "@/components/Targets";
-import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokingHarm } from "@/lib/harms";
+import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokeDetail, smokeLine } from "@/lib/harms";
 import { useAuth } from "@/lib/auth";
 import { dayTitle, shiftDay, shortDay, timeAgo, today } from "@/lib/date";
 import { InsightsView } from "@/components/InsightsView";
+import { ForecastView } from "@/components/ForecastView";
 import { Button, Card, ErrorText, Field, List, Row, Section, Segmented, Sheet, Spinner, Toggle, useToast } from "@/components/ui";
 
 interface Detail {
@@ -50,6 +51,7 @@ function AdminUser() {
   }, [load, toast]);
 
   const fetchSummary = useCallback((days: number) => api<Summary>(`/admin/users/${id}/summary?days=${days}&end=${today()}`), [id]);
+  const fetchForecast = useCallback((days: number) => api<Forecast>(`/admin/users/${id}/forecast?days=${days}&today=${today()}`), [id]);
 
   if (!d) return <div className="flex justify-center py-20"><Spinner /></div>;
   const u = d.user;
@@ -129,6 +131,7 @@ function AdminUser() {
         ) : (
           <>
             <DayFocus id={u.id} name={u.name.split(" ")[0]} profile={p} targets={d.targets} />
+            <ForecastView fetchForecast={fetchForecast} who={u.name.split(" ")[0]} />
             <InsightsView fetchSummary={fetchSummary} />
           </>
         )
@@ -287,7 +290,7 @@ function DayFocus({ id, name, profile, targets }: { id: string; name: string; pr
   const cigs = day.smoking.filter((x) => x.type === "cigarette" || x.type === "bidi").reduce((n, x) => n + x.count, 0);
   const std = day.alcohol.reduce((n, a) => n + a.standardDrinks, 0);
   const harms = [
-    cigs > 0 && ["🚬", `${cigs} cigarettes`, `−${minutesText(cigs * MIN_LIFE_PER_CIGARETTE)} of life`, smokingHarm("cigarette", cigs).points[1]],
+    cigs > 0 && ["🚬", `${cigs} cigarettes`, `−${minutesText(cigs * MIN_LIFE_PER_CIGARETTE)} of life`, smokeLine(day.smoking)],
     std > 0 && ["🥃", `${std.toFixed(1)} standard drinks`, alcoholHarm(std).headline, alcoholHarm(std, profile?.goal).points[2]],
     short && ["😴", `Slept ${sleep} h of ${sleepGoal} h`, short.headline, short.points[0]],
   ].filter((x): x is string[] => !!x);
@@ -439,7 +442,8 @@ function DayFocus({ id, name, profile, targets }: { id: string; name: string; pr
             {day.smoking.map((s) => (
               <Row
                 key={s.id}
-                label={`${s.count} ${s.type}${s.count > 1 ? "s" : ""}`}
+                label={s.productName ? `${s.count} × ${s.productName}` : `${s.count} ${s.type}${s.count > 1 ? "s" : ""}`}
+                detail={smokeDetail(s)}
                 value={s.type === "cigarette" || s.type === "bidi" ? `−${minutesText(s.count * MIN_LIFE_PER_CIGARETTE)}` : undefined}
               />
             ))}
