@@ -28,6 +28,8 @@ model User {
 
   profile         Profile?
   foodLogs        FoodLog[]
+  myFoods         UserFood[]
+  myExercises     UserExercise[]
   drinkLogs       DrinkLog[]
   alcoholLogs     AlcoholLog[]
   smokingLogs     SmokingLog[]
@@ -84,10 +86,25 @@ model FoodItem {
 }
 
 model Exercise {
-  id       Int    @id @default(autoincrement())
-  name     String @unique
+  id       Int     @id @default(autoincrement())
+  name     String  @unique
   met      Float
   category String
+  muscle   String? // target muscle, e.g. "Biceps · Long head" (see src/muscles.ts)
+}
+
+// A member's own exercise, with the exact muscle it targets
+model UserExercise {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  category  String   @default("Weights")
+  muscle    String
+  met       Float    @default(5)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, name])
 }
 
 // ---------- Daily logs ----------
@@ -99,6 +116,7 @@ model FoodLog {
   date       DateTime @db.Date
   meal       String // breakfast | lunch | dinner | snack
   foodItemId Int?
+  userFoodId String? // logged from the member's saved foods
   name       String
   quantity   Float
   unit       String
@@ -156,13 +174,43 @@ model SmokingLog {
   @@index([userId, date])
 }
 
+// A member's own foods, salads and meals, saved so they can be added again in one tap
+model UserFood {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  kind        String    @default("food") // food | salad | meal
+  unit        String    @default("serving") // what one portion is, e.g. "1 bowl" or "Whole pack (500 ml)"
+  // Per one portion
+  calories    Float
+  protein     Float     @default(0)
+  carbs       Float     @default(0)
+  fat         Float     @default(0)
+  // Salads and meals built from ingredients: [{ name, amount, calories, protein, carbs, fat }] for the whole recipe
+  ingredients Json?
+  servings    Float     @default(1)
+  timesUsed   Int       @default(0)
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([userId, name])
+  @@index([userId, lastUsedAt])
+}
+
 model ExerciseLog {
   id             String   @id @default(cuid())
   userId         String
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   date           DateTime @db.Date
   exerciseId     Int?
+  userExerciseId String?
   name           String
+  muscle         String?
+  // Heaviest set of the session: weight × reps, over how many sets
+  weightKg       Float?
+  reps           Int?
+  sets           Int?
   durationMin    Float
   intensity      String // low | moderate | high
   caloriesBurned Float

@@ -1,8 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
-import { ah, formatDay, HttpError, parseDay, prisma, round } from "../lib.js";
+import { addDays, ah, formatDay, HttpError, parseDay, prisma, round } from "../lib.js";
 import { requireMember, requireUser } from "../auth.js";
 import { cigaretteById } from "../cigarettes.js";
+import { rememberFood } from "./myfoods.js";
+import { goalsFor, loadDays } from "../analysis.js";
 
 export const logsRouter = Router();
 logsRouter.use(requireUser, requireMember);
@@ -14,6 +16,8 @@ const schemas = {
     date: day,
     meal: z.enum(["breakfast", "lunch", "dinner", "snack"]),
     foodItemId: z.number().int().optional(),
+    /** One of the member's saved foods, salads or meals (GET /me/foods) */
+    userFoodId: z.string().max(40).optional(),
     name: z.string().trim().min(1).max(120).optional(),
     quantity: z.number().positive().max(100),
     // Only for custom foods (no foodItemId): total values for the whole entry
@@ -50,8 +54,14 @@ const schemas = {
   exercise: z.object({
     date: day,
     exerciseId: z.number().int().optional(),
+    /** One of the member's own exercises (GET /me/exercises) */
+    userExerciseId: z.string().max(40).optional(),
     name: z.string().trim().min(1).max(120).optional(),
     durationMin: z.number().positive().max(600),
+    /** Heaviest set: weight (kg) × reps, and how many sets */
+    weightKg: z.number().min(0).max(600).optional(),
+    reps: z.number().int().min(1).max(100).optional(),
+    sets: z.number().int().min(1).max(30).optional(),
     intensity: z.enum(["low", "moderate", "high"]),
     notes: z.string().trim().max(500).optional(),
   }),
@@ -85,7 +95,26 @@ logsRouter.post(
     switch (type) {
       case "food": {
         const b = schemas.food.parse(req.body);
-        if (b.foodItemId) {
+        if (b.userFoodId) {
+          const uf = await prisma.userFood.findFirst({ where: { id: b.userFoodId, userId } });
+          if (!uf) throw new HttpError(400, "Saved food not found");
+          entry = await prisma.foodLog.create({
+            data: {
+              userId,
+              date: parseDay(b.date),
+              meal: b.meal,
+              userFoodId: uf.id,
+              name: uf.name,
+              quantity: b.quantity,
+              unit: uf.unit,
+              calories: round(uf.calories * b.quantity),
+              protein: round(uf.protein * b.quantity),
+              carbs: round(uf.carbs * b.quantity),
+              fat: round(uf.fat * b.quantity),
+            },
+          });
+          await prisma.userFood.update({ where: { id: uf.id }, data: { timesUsed: { increment: 1 }, lastUsedAt: new Date() } });
+        } else if (b.foodItemId) {
           const item = await prisma.foodItem.findUnique({ where: { id: b.foodItemId } });
           if (!item) throw new HttpError(400, "Food not found");
           entry = await prisma.foodLog.create({
@@ -121,6 +150,17 @@ logsRouter.post(
               fat: b.fat ?? 0,
             },
           });
+          // Saved to My foods, so it can be added again in one tap
+          const saved = await rememberFood(userId, {
+            name: b.name,
+            unit: b.unit ?? "serving",
+            quantity: b.quantity,
+            calories: b.calories,
+            protein: b.protein ?? 0,
+            carbs: b.carbs ?? 0,
+            fat: b.fat ?? 0,
+          });
+          entry = await prisma.foodLog.update({ where: { id: (entry as { id: string }).id }, data: { userFoodId: saved.id } });
         }
         break;
       }
@@ -171,11 +211,19 @@ logsRouter.post(
         const b = schemas.exercise.parse(req.body);
         let name = b.name;
         let met: number = INTENSITY_MET[b.intensity];
-        if (b.exerciseId) {
+        let muscle: string | null = null;
+        if (b.userExerciseId) {
+          const ex = await prisma.userExercise.findFirst({ where: { id: b.userExerciseId, userId } });
+          if (!ex) throw new HttpError(400, "Exercise not found");
+          name = ex.name;
+          met = ex.met * INTENSITY_FACTOR[b.intensity];
+          muscle = ex.muscle;
+        } else if (b.exerciseId) {
           const ex = await prisma.exercise.findUnique({ where: { id: b.exerciseId } });
           if (!ex) throw new HttpError(400, "Exercise not found");
           name = ex.name;
           met = ex.met * INTENSITY_FACTOR[b.intensity];
+          muscle = ex.muscle;
         }
         if (!name) throw new HttpError(400, "Pick an exercise or type a name");
         const profile = await prisma.profile.findUnique({ where: { userId } });
@@ -184,8 +232,13 @@ logsRouter.post(
           data: {
             userId,
             date: parseDay(b.date),
-            exerciseId: b.exerciseId ?? null,
+            exerciseId: b.userExerciseId ? null : (b.exerciseId ?? null),
+            userExerciseId: b.userExerciseId ?? null,
             name,
+            muscle,
+            weightKg: b.weightKg ?? null,
+            reps: b.weightKg != null ? (b.reps ?? 1) : null,
+            sets: b.weightKg != null ? (b.sets ?? null) : null,
             durationMin: b.durationMin,
             intensity: b.intensity,
             caloriesBurned: round(met * weight * (b.durationMin / 60), 0),
@@ -290,5 +343,39 @@ logsRouter.get(
   "/day",
   ah(async (req, res) => {
     res.json(await getDay(req.user!.id, String(req.query.date ?? "")));
+  }),
+);
+
+/** One month at a glance for the calendar: what was eaten each day, plus smoking, alcohol and sleep. */
+logsRouter.get(
+  "/month",
+  ah(async (req, res) => {
+    const m = String(req.query.month ?? "");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw new HttpError(400, "month must be YYYY-MM");
+    const userId = req.user!.id;
+    const from = parseDay(`${m}-01`);
+    const to = addDays(new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1)), -1);
+    const profile = await prisma.profile.findUnique({ where: { userId } });
+    const goals = goalsFor(profile);
+    const [days, items] = await Promise.all([
+      loadDays(userId, from, to, goals),
+      prisma.foodLog.groupBy({ by: ["date"], where: { userId, date: { gte: from, lte: to } }, _count: { _all: true } }),
+    ]);
+    const counts = new Map(items.map((i) => [formatDay(i.date), i._count._all]));
+    res.json({
+      month: m,
+      goals: { calorieGoal: goals.calorieGoal, proteinG: goals.proteinG, sleepGoalHours: goals.sleepGoalHours },
+      days: days.map((d) => ({
+        date: d.date,
+        foods: counts.get(d.date) ?? 0,
+        calories: d.calories,
+        protein: d.protein,
+        cigarettes: d.cigarettes,
+        standardDrinks: d.standardDrinks,
+        sleepHours: d.sleepHours,
+        exerciseMin: d.exerciseMin,
+        score: d.score,
+      })),
+    });
   }),
 );
