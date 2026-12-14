@@ -315,3 +315,25 @@ export type Forecast =
       scenarios: { current: ForecastScenario; plan: ForecastScenario };
       alerts: { tone: "good" | "warn" | "info"; title: string; text: string }[];
     });
+
+// ---------- Online food lookup (Open Food Facts + USDA) ----------
+
+export interface ExtFood {
+  source: "off" | "usda";
+  id: string;
+  name: string;
+  brand: string | null;
+  /** per100 values are per 100 g, or per 100 ml for drinks sold by volume */
+  basis: "g" | "ml";
+  per100: { kcal: number; protein: number; carbs: number; fat: number; fiber: number | null; sugar: number | null; sodiumMg: number | null };
+  portions: { label: string; amount: number }[];
+  /** false: fetch /catalog/lookup/usda/:id for the portion sizes */
+  complete: boolean;
+}
+
+export interface FoodLookup {
+  products: ExtFood[];
+  foods: ExtFood[];
+  errors: string[];
+  productsFirst: boolean;
+}

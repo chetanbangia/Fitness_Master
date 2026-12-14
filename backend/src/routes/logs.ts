@@ -21,6 +21,8 @@ const schemas = {
     protein: z.number().min(0).max(1000).optional(),
     carbs: z.number().min(0).max(2000).optional(),
     fat: z.number().min(0).max(1000).optional(),
+    /** Custom foods only: the portion, e.g. "1 cup (90 g)" or "Whole pack (500 ml)". */
+    unit: z.string().trim().min(1).max(80).optional(),
   }),
   drink: z.object({
     date: day,
@@ -112,7 +114,7 @@ logsRouter.post(
               meal: b.meal,
               name: b.name,
               quantity: b.quantity,
-              unit: "serving",
+              unit: b.unit ?? "serving",
               calories: b.calories,
               protein: b.protein ?? 0,
               carbs: b.carbs ?? 0,
