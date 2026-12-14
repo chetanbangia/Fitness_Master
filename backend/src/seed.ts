@@ -8,6 +8,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
+import { seedLibrary } from "./library.js";
 
 const prisma = new PrismaClient();
 
@@ -151,20 +152,20 @@ const exercises: [string, number, string][] = [
   ["Skipping Rope", 11, "Cardio"],
   ["Swimming", 7, "Cardio"],
   ["HIIT", 8, "Cardio"],
-  ["Weight Training (general)", 5, "Strength"],
-  ["Chest & Triceps", 5, "Strength"],
-  ["Back & Biceps", 5, "Strength"],
-  ["Legs", 6, "Strength"],
-  ["Shoulders", 5, "Strength"],
-  ["Full Body Workout", 6, "Strength"],
-  ["Deadlift / Powerlifting", 6, "Strength"],
-  ["Bodyweight (push-ups, squats)", 3.8, "Strength"],
-  ["CrossFit", 8, "Strength"],
-  ["Core / Abs", 3.8, "Strength"],
-  ["Yoga", 2.5, "Flexibility"],
-  ["Power Yoga", 4, "Flexibility"],
-  ["Stretching", 2.3, "Flexibility"],
-  ["Pilates", 3, "Flexibility"],
+  ["Weight Training (general)", 5, "Gym sessions"],
+  ["Chest & Triceps", 5, "Gym sessions"],
+  ["Back & Biceps", 5, "Gym sessions"],
+  ["Legs", 6, "Gym sessions"],
+  ["Shoulders", 5, "Gym sessions"],
+  ["Full Body Workout", 6, "Gym sessions"],
+  ["Deadlift / Powerlifting", 6, "Gym sessions"],
+  ["Bodyweight (push-ups, squats)", 3.8, "Gym sessions"],
+  ["CrossFit", 8, "Gym sessions"],
+  ["Core / Abs", 3.8, "Gym sessions"],
+  ["Yoga", 2.5, "Yoga & Pilates"],
+  ["Power Yoga", 4, "Yoga & Pilates"],
+  ["Full Stretching Routine", 2.3, "Stretching"],
+  ["Pilates", 3, "Yoga & Pilates"],
   ["Cricket", 4.8, "Sports"],
   ["Football", 7, "Sports"],
   ["Badminton", 5.5, "Sports"],
@@ -223,6 +224,7 @@ async function main() {
     await prisma.exercise.upsert({ where: { name }, create: { name, met: 5, category: "Weights", muscle }, update: { muscle } });
   }
   console.log(`Seeded ${foods.length} foods and ${exercises.length + lifts.length} exercises`);
+  await seedLibrary(prisma);
   await bootstrapAccounts();
 }
 

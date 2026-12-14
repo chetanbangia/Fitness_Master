@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import compression from "compression";
 import { config, errorHandler, prisma } from "./lib.js";
 import { authRouter, meRouter } from "./routes/auth.js";
 import { logsRouter } from "./routes/logs.js";
@@ -31,6 +32,7 @@ app.use(
     },
   }),
 );
+app.use(compression()); // the exercise library list is ~180 KB before gzip
 app.use(express.json({ limit: "5mb" })); // Health Auto Export payloads can be large
 
 app.get("/", (_req, res) => res.json({ name: "health-tracker-api", ok: true }));

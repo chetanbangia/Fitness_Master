@@ -134,6 +134,26 @@ export interface Exercise {
   met: number;
   category: string;
   muscle?: string | null;
+  /** Library details (free-exercise-db and the app's own stretches) */
+  secondary?: string[];
+  equipment?: string | null;
+  level?: string | null;
+  kind?: string | null;
+  holdSec?: number | null;
+  reps?: number | null;
+  perSide?: boolean;
+  /** First picture: a path for exerciseImage() */
+  image?: string | null;
+  /** "vitals": the app's everyday list and classic stretches (listed first) */
+  source?: string;
+}
+
+/** GET /catalog/exercises/:id */
+export interface ExerciseDetail extends Omit<Exercise, "image"> {
+  slug: string | null;
+  mechanic: string | null;
+  instructions: string[];
+  images: string[];
 }
 
 export interface FoodLog {
@@ -187,6 +207,7 @@ export interface ExerciseLog {
   weightKg: number | null;
   reps: number | null;
   sets: number | null;
+  holdSec: number | null;
 }
 export interface OtherActivity { id: string; name: string; durationMin: number | null; notes: string | null }
 export interface Checkin { sleepHours: number | null; mood: number | null; stress: number | null; weightKg: number | null; notes: string | null }

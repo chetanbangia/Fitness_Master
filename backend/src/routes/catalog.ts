@@ -22,10 +22,25 @@ catalogRouter.get(
   }),
 );
 
+/** The whole library, without the step-by-step instructions (GET /exercises/:id has those). */
 catalogRouter.get(
   "/exercises",
   ah(async (_req, res) => {
-    res.json({ exercises: await prisma.exercise.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }] }) });
+    const rows = await prisma.exercise.findMany({
+      orderBy: [{ category: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, met: true, category: true, source: true, muscle: true, secondary: true, equipment: true, level: true, kind: true, holdSec: true, reps: true, perSide: true, images: true },
+    });
+    res.set("Cache-Control", "private, max-age=3600");
+    res.json({ exercises: rows.map(({ images, ...e }) => ({ ...e, image: images[0] ?? null })) });
+  }),
+);
+
+catalogRouter.get(
+  "/exercises/:id",
+  ah(async (req, res) => {
+    const exercise = await prisma.exercise.findUnique({ where: { id: idParam(req.params.id) } });
+    if (!exercise) throw new HttpError(404, "Exercise not found");
+    res.json({ exercise });
   }),
 );
 

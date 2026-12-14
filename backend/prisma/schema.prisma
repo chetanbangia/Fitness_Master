@@ -91,6 +91,20 @@ model Exercise {
   met      Float
   category String
   muscle   String? // target muscle, e.g. "Biceps · Long head" (see src/muscles.ts)
+
+  // Library details (data/exercise-library.json from free-exercise-db, and src/stretches.ts)
+  slug         String?  @unique // free-exercise-db id, or "vitals-..." for the app's own
+  source       String   @default("vitals") // vitals | free-exercise-db
+  secondary    String[] @default([]) // other muscle groups worked
+  equipment    String?
+  level        String? // beginner | intermediate | expert
+  mechanic     String? // compound | isolation
+  kind         String? // stretches: Static stretch | Dynamic warm-up | Foam rolling | With a partner
+  holdSec      Int? // stretches: seconds to hold
+  reps         Int? // stretches and drills: suggested reps
+  perSide      Boolean  @default(false)
+  instructions String[] @default([])
+  images       String[] @default([]) // paths under free-exercise-db/exercises/
 }
 
 // A member's own exercise, with the exact muscle it targets
@@ -211,6 +225,7 @@ model ExerciseLog {
   weightKg       Float?
   reps           Int?
   sets           Int?
+  holdSec        Int? // stretches: seconds each hold
   durationMin    Float
   intensity      String // low | moderate | high
   caloriesBurned Float
