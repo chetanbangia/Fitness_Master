@@ -37,7 +37,7 @@ catalogRouter.get("/cigarettes", (_req, res) => {
 catalogRouter.get(
   "/lookup",
   ah(async (req, res) => {
-    res.json(await lookup(String(req.query.q ?? "")));
+    res.json(await lookup(String(req.query.q ?? ""), req.query.intl === "1"));
   }),
 );
 

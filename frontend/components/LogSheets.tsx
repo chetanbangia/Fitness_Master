@@ -124,7 +124,9 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
   const [custom, setCustom] = useState(false);
   const [c, setC] = useState({ name: "", calories: "", protein: "", carbs: "", fat: "" });
   const [ext, setExt] = useState<ExtFood | null>(null);
-  const online = useOnlineLookup(picked || custom || ext ? "" : q);
+  const [intl, setIntl] = useState(false);
+  const online = useOnlineLookup(picked || custom || ext ? "" : q, intl);
+  useEffect(() => setIntl(false), [q]);
 
   useEffect(() => {
     if (foodCache) return;
@@ -229,7 +231,7 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
               <Row label={<span className="text-accent">+ Add custom food{q ? ` "${q}"` : ""}</span>} onClick={() => { setCustom(true); setC({ ...c, name: q }); }} />
             </List>
           </div>
-          <OnlineResults state={online} onPick={setExt} />
+          <OnlineResults state={online} onPick={setExt} onIntl={() => setIntl(true)} />
         </>
       )}
     </div>
@@ -243,12 +245,13 @@ const lookupCache = new Map<string, FoodLookup>();
 type OnlineState = { q: string; loading: boolean; data: FoodLookup | null; error: string };
 
 /** Searches the food databases 0.7 s after typing stops (3+ letters, or a barcode). */
-function useOnlineLookup(query: string): OnlineState {
+function useOnlineLookup(query: string, intl: boolean): OnlineState {
   const q = query.trim().toLowerCase();
+  const key = intl ? `${q}|intl` : q;
   const [state, setState] = useState<OnlineState>({ q: "", loading: false, data: null, error: "" });
   useEffect(() => {
     if (q.length < 3) return;
-    const hit = lookupCache.get(q);
+    const hit = lookupCache.get(key);
     if (hit) {
       setState({ q, loading: false, data: hit, error: "" });
       return;
@@ -256,37 +259,41 @@ function useOnlineLookup(query: string): OnlineState {
     let live = true;
     const t = setTimeout(() => {
       setState({ q, loading: true, data: null, error: "" });
-      api<FoodLookup>(`/catalog/lookup?q=${encodeURIComponent(q)}`)
+      api<FoodLookup>(`/catalog/lookup?q=${encodeURIComponent(q)}${intl ? "&intl=1" : ""}`)
         .then((d) => {
-          lookupCache.set(q, d);
+          lookupCache.set(key, d);
           if (live) setState({ q, loading: false, data: d, error: "" });
         })
         .catch((e) => live && setState({ q, loading: false, data: null, error: (e as Error).message }));
-    }, 700);
+    }, intl ? 0 : 700);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [q]);
+  }, [q, key, intl]);
   return q.length < 3 ? { q, loading: false, data: null, error: "" } : state.q === q ? state : { q, loading: true, data: null, error: "" };
 }
 
 const per100Text = (f: ExtFood) => `${Math.round(f.per100.kcal)} kcal · ${f.per100.protein} g protein per 100 ${f.basis}`;
 
-function OnlineResults({ state, onPick }: { state: OnlineState; onPick: (f: ExtFood) => void }) {
+function OnlineResults({ state, onPick, onIntl }: { state: OnlineState; onPick: (f: ExtFood) => void; onIntl: () => void }) {
   if (state.q.length < 3) return null;
   const d = state.data;
+  const foreign = d ? d.products.length > 0 && !d.products.some((p) => p.india) : false;
+  const packaged: [string, ExtFood[]] = [foreign ? "Packaged · not sold in India" : "Packaged in India · Open Food Facts", d?.products ?? []];
   const sections: [string, ExtFood[]][] = d
-    ? (d.productsFirst
-        ? [["Packaged products · Open Food Facts", d.products], ["Foods · USDA", d.foods]]
-        : [["Foods · USDA", d.foods], ["Packaged products · Open Food Facts", d.products]]
-      ).filter((x): x is [string, ExtFood[]] => x[1].length > 0)
+    ? ([
+        ["Indian foods · ICMR-NIN tables", d.indian],
+        ...(d.productsFirst ? [packaged] : []),
+        ["International · USDA", d.foods],
+        ...(d.productsFirst ? [] : [packaged]),
+      ] as [string, ExtFood[]][]).filter((x) => x[1].length > 0)
     : [];
   return (
     <div>
       {state.loading && <p className="mt-4 px-1 text-[14px] text-ink2">Searching food databases…</p>}
       {state.error && <p className="mt-4 px-1 text-[14px] text-crit-ink">{state.error}</p>}
-      {d && !sections.length && <p className="mt-4 px-1 text-[14px] text-ink2">Nothing found online. Try another spelling, the barcode number, or add it as a custom food.</p>}
+      {d && !sections.length && <p className="mt-4 px-1 text-[14px] text-ink2">Nothing found. Try the Hindi or English name, the barcode number, or add it as a custom food.</p>}
       {sections.map(([title, list]) => (
         <div key={title}>
           <Label>{title}</Label>
@@ -297,7 +304,12 @@ function OnlineResults({ state, onPick }: { state: OnlineState; onPick: (f: ExtF
           </List>
         </div>
       ))}
-      {d && d.errors.length > 0 && <p className="mt-2 px-1 text-[12px] text-ink2">Some results missing: {d.errors.join(" · ")}</p>}
+      {d?.hasIntl && (
+        <button className="mt-3 px-1 text-[15px] text-accent" onClick={onIntl}>
+          Not here? Show international results (USDA)
+        </button>
+      )}
+      {d && d.errors.length > 0 && !sections.length && <p className="mt-2 px-1 text-[12px] text-ink2">Some results missing: {d.errors.join(" · ")}</p>}
     </div>
   );
 }
@@ -318,7 +330,11 @@ function ExtFoodPicker({
 }) {
   const [food, setFood] = useState(initial);
   const [loadErr, setLoadErr] = useState("");
-  const [portion, setPortion] = useState(0);
+  // Start on a typical single portion (medium, katori, 1 roti…) when there is one
+  const [portion, setPortion] = useState(() => {
+    const i = initial.portions.findIndex((p) => /medium|katori|1 roti|1 egg|1 cup|serving/i.test(p.label));
+    return i >= 0 ? i : 0;
+  });
   const [qty, setQty] = useState(1);
   const [custom, setCustom] = useState("");
 
@@ -357,7 +373,12 @@ function ExtFoodPicker({
     <div>
       <Label>{food.name}</Label>
       <p className="-mt-1 px-1 text-[13px] text-ink2">
-        {food.source === "off" ? "Pack label values from Open Food Facts (community data: check against your pack)" : "Lab values from USDA FoodData Central"} ·{" "}
+        {food.source === "ifct"
+          ? food.note
+          : food.source === "off"
+            ? `Pack label values from Open Food Facts${food.india === false ? ", product sold outside India" : ""} (community data: check against your pack)`
+            : "Lab values from USDA FoodData Central (US data)"}{" "}
+        ·{" "}
         {food.per100.kcal} kcal per 100 {u}
       </p>
 
