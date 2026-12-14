@@ -390,3 +390,50 @@ export function searchIndian(q: string, limit = 10): ExtFood[] {
     .slice(0, limit)
     .map((x) => toExt(x.f));
 }
+
+// ---------- Generic match for branded and hand-typed foods ----------
+
+/** Anything that is milk only in name, or milk with a lot else in it. */
+const NOT_PLAIN_MILK = /coconut|almond|soy|oat|rice|cashew|powder|cake|bread|choc|shake|biscuit|tea|chai|coffee|condensed|peda|barfi|kheer|badam|flavou?r|rose|kesar|haldi|lassi|butter ?milk|chaas|cream ?cheese|ice ?cream|kulfi|rabri|dessert/i;
+/** Dishes that only contain paneer or curd. */
+const DISH = /tikka|masala|butter|kadai|kadhai|palak|matar|mutter|bhurji|curry|roll|pakora|paratha|sandwich|pizza|wrap|biryani|vada|bhalla|puri|chaat|aloo|raita|rice|kadhi|chilli|fried|frankie|burger|sabzi|sabji/i;
+
+const GENERIC: [RegExp, string, RegExp?][] = [
+  [/skim/i, "X011", NOT_PLAIN_MILK],
+  [/double[\s-]*toned|\bdtm\b/i, "X010", NOT_PLAIN_MILK],
+  [/toned/i, "X003", NOT_PLAIN_MILK],
+  [/buffalo|bhains/i, "L001", NOT_PLAIN_MILK],
+  [/(full[\s-]*cream|whole|gold|shakti|standardi[sz]ed|\bcow\b|\bfcm\b).*\bmilk\b|\bmilk\b.*(full[\s-]*cream|whole|gold|shakti|standardi[sz]ed|\bcow\b)/i, "L002", NOT_PLAIN_MILK],
+  [/\bmilk\b|\bdoodh\b/i, "X003", NOT_PLAIN_MILK],
+  [/\bcurd\b|\bdahi\b|\byou?gh?urt\b/i, "X002", /greek|flavou?r|fruit|mango|strawberry|sweet|mishti|lassi|drink/i],
+  [/\bpaneer\b|cottage cheese/i, "L003", DISH],
+];
+
+/**
+ * The everyday food a branded or hand-typed name stands for: "Verka toned homogenized milk" is toned milk,
+ * "Amul Masti Dahi" is curd, "Mother Dairy Paneer" is paneer. Only plain dairy, where the brand makes
+ * little difference to calcium, B12 and the rest; never a dish that merely contains it.
+ */
+export function genericFor(name: string): IndianFood | undefined {
+  const n = name.trim();
+  for (const [re, code, not] of GENERIC) {
+    if (!re.test(n)) continue;
+    if (not?.test(n)) return undefined;
+    return BY_CODE.get(code);
+  }
+  return undefined;
+}
+
+/**
+ * A label's values with the gaps filled from the generic food (same basis: per 100 g/ml, or both for the
+ * same amount). Pack labels in India list only what FSSAI requires (energy, macros, sodium), so calcium,
+ * B12 and the rest come from the food tables. Dairy has no fibre: a label "fibre" there is a data error.
+ * The label otherwise wins wherever it gives a value.
+ */
+export function fillFromGeneric(label: Micros | null | undefined, generic: Micros): Micros {
+  const out: Micros = { ...generic, ...(label ?? {}) };
+  // A zero where the food has plenty (milk with "0 mg sodium") is a blank on the community label, not a value
+  for (const [k, v] of Object.entries(generic) as [keyof Micros, number][]) if (out[k] === 0 && v > 0) out[k] = v;
+  out.fiber = 0;
+  return out;
+}

@@ -8,7 +8,7 @@
  * Results are cached in memory for a day so repeat searches don't spend the rate limit.
  */
 import { HttpError } from "./lib.js";
-import { searchIndian } from "./indianfoods.js";
+import { fillFromGeneric, genericFor, microsOf, searchIndian } from "./indianfoods.js";
 import type { Micros } from "./micros.js";
 
 export interface Per100 {
@@ -124,11 +124,16 @@ function fromOff(p: any): ExtFood | null {
   }
   if (num(n.fiber_100g) != null) micros.fiber = r1(num(n.fiber_100g)!);
   if (sodium != null) micros.sodium = Math.round(sodium * 1000);
+  // Indian packs list only what FSSAI requires: plain milk, curd and paneer take the rest from the food tables
+  const shown = brand && !name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${name}` : name;
+  const generic = genericFor(shown);
+  const filled = generic ? fillFromGeneric(micros, microsOf(generic)) : micros;
+  const added = Object.keys(filled).length > Object.keys(micros).length;
 
   return {
     source: "off",
     id: String(p.code),
-    name: brand && !name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${name}` : name,
+    name: shown,
     brand,
     basis,
     per100: {
@@ -139,10 +144,11 @@ function fromOff(p: any): ExtFood | null {
       fiber: rn(num(n.fiber_100g)),
       sugar: rn(num(n.sugars_100g)),
       sodiumMg: sodium == null ? null : Math.round(sodium * 1000),
-      micros,
+      micros: filled,
     },
     portions,
     complete: true,
+    ...(added && generic ? { note: `Pack label values; vitamins and minerals not on the label are typical for ${generic.name.toLowerCase()} (ICMR-NIN food tables).` } : {}),
     india: (p.countries_tags ?? []).includes("en:india"),
   };
 }

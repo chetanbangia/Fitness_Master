@@ -3,12 +3,13 @@
  * values were kept, a food typed in by hand, an admin's new dish. Tried in order:
  *  1. a built-in dish or supplement with the same name (its values, scaled by calories, else by quantity);
  *  2. an Indian food (IFCT 2017) by the name the lookup shows, e.g. "Spinach (Palak)";
+ *  2b. plain dairy by brand name: "Verka toned milk" is toned milk, "Amul dahi" is curd (genericFor);
  *  3. online, only when asked (the seed's backfill): the USDA or Open Food Facts food of that exact name.
  * Scaling by calories (logged kcal ÷ kcal per 100 g) gives the amount eaten without reading the portion
  * label; foods without calories (tablets, water-like drinks) use the grams in the portion label instead.
  */
 import { prisma } from "./lib.js";
-import { indianByName, microsOf } from "./indianfoods.js";
+import { fillFromGeneric, genericFor, indianByName, microsOf } from "./indianfoods.js";
 import { searchProducts, searchUsda, usdaFood } from "./foodlookup.js";
 import { asMicros, scaleMicros, type Micros } from "./micros.js";
 
@@ -43,7 +44,7 @@ export async function resolveLocal(f: Named, exceptItemId?: number): Promise<Mic
     const factor = f.calories > 0 && item.calories > 0 ? f.calories / item.calories : (f.quantity ?? 1);
     return scaleMicros(im, factor);
   }
-  const ind = indianByName(f.name);
+  const ind = indianByName(f.name) ?? genericFor(f.name);
   if (ind) {
     const g = amountOf(f, ind.kcal);
     return g != null ? scaleMicros(microsOf(ind), g / 100) : null;
@@ -66,4 +67,22 @@ export async function resolveOnline(f: Named): Promise<Micros | null> {
     if (g != null) return scaleMicros(off.per100.micros, g / 100);
   }
   return null;
+}
+
+/**
+ * Values typed from a pack label, or else worked out from the name, with the gaps filled: an Indian pack
+ * label lists sodium and macros, not calcium or B12, so a branded milk, curd or paneer takes the rest from
+ * the food tables for the amount eaten. The label wins wherever it gives a value.
+ */
+export async function microsFor(typed: Micros | null | undefined, f: Named): Promise<Micros | null> {
+  return completeMicros(scaleMicros(typed, 1) ?? (await resolveLocal(f)), f);
+}
+
+/** Fills what a stored value is missing, for plain dairy (see microsFor). Unchanged when nothing matches. */
+export function completeMicros(m: Micros | null, f: Named): Micros | null {
+  const g = genericFor(f.name);
+  if (!g) return m;
+  const amount = amountOf(f, g.kcal);
+  const generic = amount != null ? scaleMicros(microsOf(g), amount / 100) : null;
+  return generic ? fillFromGeneric(m, generic) : m;
 }

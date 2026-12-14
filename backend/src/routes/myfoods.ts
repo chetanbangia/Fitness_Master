@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { ah, HttpError, prisma, round } from "../lib.js";
 import { requireMember, requireUser } from "../auth.js";
 import { addMicros, microsSchema, scaleMicros, type Micros } from "../micros.js";
-import { resolveLocal } from "../resolve.js";
+import { microsFor } from "../resolve.js";
 
 /** A member's own foods, salads and meals: saved once, added again in one tap. */
 export const myFoodsRouter = Router();
@@ -42,11 +42,11 @@ const foodSchema = z.object({
  */
 async function microsOf(b: z.infer<typeof foodSchema>): Promise<Micros | null> {
   if (b.ingredients?.length) {
-    const each = await Promise.all(b.ingredients.map(async (i) => scaleMicros(i.micros, 1) ?? (await resolveLocal({ name: i.name, calories: i.calories, unit: i.amount }))));
+    const each = await Promise.all(b.ingredients.map(async (i) => microsFor(i.micros, { name: i.name, calories: i.calories, unit: i.amount })));
     // An ingredient nobody knows (a dressing, a pinch of salt) leaves the rest counted
     return scaleMicros(addMicros(each), 1 / b.servings);
   }
-  return scaleMicros(b.micros, 1) ?? (await resolveLocal({ name: b.name, calories: b.calories ?? 0, unit: b.unit }));
+  return microsFor(b.micros, { name: b.name, calories: b.calories ?? 0, unit: b.unit });
 }
 
 /** Per-portion values: from the ingredients when there are any, else as typed. */
