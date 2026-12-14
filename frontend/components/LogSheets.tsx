@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, type Checkin, type Exercise, type FoodItem } from "@/lib/api";
+import { api, type Checkin, type Cigarette, type Exercise, type FoodItem } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { alcoholHarm, sleepHarm, smokingHarm, type Harm } from "@/lib/harms";
+import { alcoholHarm, sleepHarm, smokingHarm, type Harm, type Stick } from "@/lib/harms";
 import { Button, Chips, cx, ErrorText, Field, List, Row, Segmented, Sheet, Stepper, TextInput, useToast } from "./ui";
 
 export type LogKind = "food" | "drink" | "alcohol" | "smoking" | "exercise" | "other" | "checkin";
@@ -21,6 +21,7 @@ export const KINDS: { kind: LogKind; label: string; emoji: string; color: string
 // Cached master lists (they rarely change)
 let foodCache: FoodItem[] | null = null;
 let exerciseCache: Exercise[] | null = null;
+let cigaretteCache: Cigarette[] | null = null;
 
 export function LogSheet({
   kind,
@@ -331,9 +332,74 @@ function AlcoholForm({ save, busy, error }: FormProps) {
 
 // ---------- Smoking ----------
 
+const LAST_CIG = "vitals.lastCigarette";
+
 function SmokingForm({ save, busy, error }: FormProps) {
   const [type, setType] = useState("cigarette");
   const [count, setCount] = useState(1);
+  const [list, setList] = useState<Cigarette[]>(cigaretteCache ?? []);
+  const [productId, setProductId] = useState<string>(() => (typeof window === "undefined" ? "" : localStorage.getItem(LAST_CIG) ?? ""));
+  const [choosing, setChoosing] = useState(false);
+  const [q, setQ] = useState("");
+  const [pack, setPack] = useState({ name: "", nicotine: "", tar: "", co: "" });
+
+  useEffect(() => {
+    if (cigaretteCache) return;
+    api<{ cigarettes: Cigarette[] }>("/catalog/cigarettes").then((r) => {
+      cigaretteCache = r.cigarettes;
+      setList(r.cigarettes);
+    });
+  }, []);
+
+  const isPack = productId === "pack";
+  const product = type === "bidi" ? list.find((c) => c.id === "bidi") : list.find((c) => c.id === productId);
+  const stick: Stick | null = isPack && type === "cigarette"
+    ? { name: pack.name || null, nicotineMg: num(pack.nicotine) ?? null, tarMg: num(pack.tar) ?? null, coMg: num(pack.co) ?? null }
+    : product
+      ? { name: product.name, nicotineMg: product.nicotineMg, tarMg: product.tarMg, coMg: product.coMg, note: product.note }
+      : null;
+  const needsPick = type === "cigarette" && !product && !isPack;
+  const packEmpty = isPack && !pack.nicotine && !pack.tar && !pack.co;
+
+  const pick = (id: string) => {
+    setProductId(id);
+    setChoosing(false);
+    setQ("");
+    if (id !== "pack") localStorage.setItem(LAST_CIG, id);
+  };
+
+  if (type === "cigarette" && (choosing || (needsPick && list.length > 0))) {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = list.filter((c) => c.type === "cigarette" && words.every((w) => `${c.name} ${c.label}`.toLowerCase().includes(w)));
+    const brands = shown.filter((c) => !c.id.startsWith("other-"));
+    const others = shown.filter((c) => c.id.startsWith("other-"));
+    return (
+      <div>
+        <p className="px-1 pb-3 text-[15px] text-ink2">Which cigarette? Different kinds put different amounts of nicotine, tar and carbon monoxide into your body.</p>
+        <TextInput placeholder="🔍  Search brand (Gold Flake, Classic, Marlboro…)" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Label>Brands</Label>
+        <List>
+          {brands.map((c) => (
+            <Row key={c.id} label={c.name} detail={`${c.label} · ${c.nicotineMg} mg nicotine · ${c.tarMg} mg tar`} chevron onClick={() => pick(c.id)} />
+          ))}
+          {!brands.length && <Row label={<span className="text-ink2">No brand matches. Pick the kind below.</span>} />}
+        </List>
+        <Label>Other brand: pick the kind</Label>
+        <List>
+          {others.map((c) => (
+            <Row key={c.id} label={c.label} detail={`${c.nicotineMg} mg nicotine · ${c.tarMg} mg tar · ${c.coMg} mg CO`} chevron onClick={() => pick(c.id)} />
+          ))}
+          <Row label={<span className="text-accent">✎ Enter values from the pack</span>} onClick={() => pick("pack")} />
+        </List>
+        {product && (
+          <button className="mt-3 px-1 text-[15px] text-accent" onClick={() => setChoosing(false)}>
+            ← Keep {product.name}
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div>
       <Chips
@@ -347,13 +413,59 @@ function SmokingForm({ save, busy, error }: FormProps) {
           { value: "other", label: "Other" },
         ]}
       />
+      {type === "cigarette" && isPack && (
+        <>
+          <Label>From the pack</Label>
+          <List>
+            <Field label="Brand" placeholder="optional" value={pack.name} onChange={(e) => setPack({ ...pack, name: e.target.value })} />
+            <Field label="Nicotine" suffix="mg" inputMode="decimal" placeholder="per cigarette" value={pack.nicotine} onChange={(e) => setPack({ ...pack, nicotine: e.target.value })} />
+            <Field label="Tar" suffix="mg" inputMode="decimal" placeholder="per cigarette" value={pack.tar} onChange={(e) => setPack({ ...pack, tar: e.target.value })} />
+            <Field label="Carbon monoxide" suffix="mg" inputMode="decimal" placeholder="per cigarette" value={pack.co} onChange={(e) => setPack({ ...pack, co: e.target.value })} />
+          </List>
+          <p className="mt-2 px-1 text-[13px] text-ink2">Pack numbers come from a smoking machine. Real smokers usually take in 2–3× more, so treat them as a minimum.</p>
+          <button className="mt-2 px-1 text-[15px] text-accent" onClick={() => setChoosing(true)}>
+            ← Pick from the list instead
+          </button>
+        </>
+      )}
+      {(type === "bidi" || (type === "cigarette" && !isPack)) && product && (
+        <button onClick={() => type === "cigarette" && setChoosing(true)} className="pressable mt-5 w-full rounded-2xl bg-card p-4 text-left" disabled={type === "bidi"}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[17px] font-semibold">{product.name}</div>
+              <div className="text-[13px] text-ink2">{product.label} · per stick</div>
+            </div>
+            {type === "cigarette" && <span className="text-[15px] text-accent">Change</span>}
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+            <Stat label="nicotine" value={`${product.nicotineMg} mg`} />
+            <Stat label="tar" value={`${product.tarMg} mg`} />
+            <Stat label="CO" value={`${product.coMg} mg`} />
+          </div>
+        </button>
+      )}
       <div className="mt-5 rounded-2xl bg-card p-5">
         <Stepper value={count} onChange={setCount} min={1} max={60} />
-        <p className="mt-2 text-center text-[15px] text-ink2">{type === "cigarette" ? "cigarettes" : "count"}</p>
+        <p className="mt-2 text-center text-[15px] text-ink2">{type === "cigarette" ? "cigarettes" : type === "bidi" ? "bidis" : "count"}</p>
       </div>
-      <HarmCard harm={smokingHarm(type, count)} />
+      <HarmCard harm={smokingHarm(type, count, stick)} />
       <ErrorText>{error}</ErrorText>
-      <SaveButton busy={busy} onClick={() => save("/logs/smoking", { type, count })} />
+      <SaveButton
+        busy={busy}
+        disabled={(type === "cigarette" && (needsPick || packEmpty))}
+        onClick={() =>
+          save("/logs/smoking", {
+            type,
+            count,
+            ...(type === "bidi" && product ? { product: "bidi" } : {}),
+            ...(type === "cigarette" && isPack
+              ? { product: "pack", productName: pack.name.trim() || undefined, nicotineMg: num(pack.nicotine), tarMg: num(pack.tar), coMg: num(pack.co) }
+              : type === "cigarette" && product
+                ? { product: product.id }
+                : {}),
+          })
+        }
+      />
     </div>
   );
 }

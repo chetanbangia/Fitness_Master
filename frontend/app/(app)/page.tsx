@@ -11,7 +11,7 @@ import { KINDS, LogSheet, type LogKind } from "@/components/LogSheets";
 import { KindIcon } from "@/components/icons";
 import { Card, CompactTitle, cx, List, Row, Section, useToast } from "@/components/ui";
 import { QUICK_LOG_EVENT, type QuickLog } from "@/lib/quicklog";
-import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokingHarm, type Harm } from "@/lib/harms";
+import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokeDetail, smokeGroups, smokingHarm, type Harm } from "@/lib/harms";
 import { MACRO_COLORS, MacroBar } from "@/components/Targets";
 
 export default function TodayPage() {
@@ -326,11 +326,15 @@ function Entries({
   const meals = ["breakfast", "lunch", "snack", "dinner"];
   const sleep = day.checkin?.sleepHours ?? day.health.sleep_hours ?? null;
   const short = sleep != null ? sleepHarm(sleep, sleepGoal) : null;
-  const cigs = day.smoking.filter((x) => x.type === "cigarette" || x.type === "bidi").reduce((n, x) => n + x.count, 0);
   const otherSmoke = day.smoking.filter((x) => x.type !== "cigarette" && x.type !== "bidi");
   const std = day.alcohol.reduce((n, a) => n + a.standardDrinks, 0);
   const harms = [
-    cigs > 0 && { emoji: "🚬", title: `${cigs} ${cigs === 1 ? "cigarette" : "cigarettes"}`, headline: `−${minutesText(cigs * MIN_LIFE_PER_CIGARETTE)} of life`, harm: smokingHarm("cigarette", cigs) },
+    ...smokeGroups(day.smoking).map((g) => ({
+      emoji: "🚬",
+      title: `${g.count} × ${g.name}`,
+      headline: `−${minutesText(g.count * MIN_LIFE_PER_CIGARETTE)} of life`,
+      harm: smokingHarm(g.type, g.count, g.stick),
+    })),
     ...otherSmoke.map((x) => ({ emoji: "💨", title: `${x.count} ${x.type}`, headline: smokingHarm(x.type, x.count).headline, harm: smokingHarm(x.type, x.count) })),
     std > 0 && { emoji: "🥃", title: `${std.toFixed(1)} standard drinks`, headline: alcoholHarm(std).headline, harm: alcoholHarm(std, goal) },
     short && { emoji: "😴", title: `Slept ${sleep} h of ${sleepGoal} h`, headline: short.headline, harm: short },
@@ -450,7 +454,8 @@ function Entries({
               <Row
                 key={s.id}
                 icon={<KindIcon kind="smoking" size={36} />}
-                label={`${s.count} ${s.type}${s.count > 1 ? "s" : ""}`}
+                label={s.productName ? `${s.count} × ${s.productName}` : `${s.count} ${s.type}${s.count > 1 ? "s" : ""}`}
+                detail={smokeDetail(s)}
                 value={s.type === "cigarette" || s.type === "bidi" ? `−${minutesText(s.count * MIN_LIFE_PER_CIGARETTE)}` : undefined}
                 onClick={() => onDelete("smoking", s.id, `${s.count} ${s.type}`)}
               />

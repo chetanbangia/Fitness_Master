@@ -261,7 +261,7 @@ function Tile({ emoji, label, value, sub }: { emoji: string; label: string; valu
   );
 }
 
-function InsightCard({ insight }: { insight: Insight }) {
+export function InsightCard({ insight }: { insight: Insight }) {
   const t = TONE[insight.tone];
   return (
     <Card className="flex gap-3 p-4">

@@ -19,7 +19,7 @@ model User {
   passwordHash String? // null = signs in with Google only
   googleId     String?   @unique
   avatarUrl    String?
-  role        Role      @default(USER)
+  role         Role      @default(USER)
   active       Boolean   @default(true)
   apiKey       String    @unique
   createdAt    DateTime  @default(now())
@@ -40,20 +40,20 @@ model User {
 }
 
 model Profile {
-  userId         String  @id
-  user           User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  age            Int?
-  gender         String?
-  heightCm       Float?
-  weightKg       Float?
-  calorieGoal    Int     @default(2000)
-  stepGoal       Int     @default(8000)
-  waterGoalMl    Int     @default(2500)
-  sleepGoalHours Float   @default(7.5)
-  moveGoalKcal   Int     @default(400) // Fitness app Move ring: active calories per day
-  shareWithAdmin Boolean @default(true)
-  goal           String? // muscle | lose | fit
-  activityLevel  String? // sedentary | light | moderate | active
+  userId             String    @id
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  age                Int?
+  gender             String?
+  heightCm           Float?
+  weightKg           Float?
+  calorieGoal        Int       @default(2000)
+  stepGoal           Int       @default(8000)
+  waterGoalMl        Int       @default(2500)
+  sleepGoalHours     Float     @default(7.5)
+  moveGoalKcal       Int       @default(400) // Fitness app Move ring: active calories per day
+  shareWithAdmin     Boolean   @default(true)
+  goal               String? // muscle | lose | fit
+  activityLevel      String? // sedentary | light | moderate | active
   // When the member last confirmed their body details. They're asked again after every login.
   detailsConfirmedAt DateTime?
 }
@@ -124,28 +124,34 @@ model DrinkLog {
 }
 
 model AlcoholLog {
-  id            String   @id @default(cuid())
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date          DateTime @db.Date
-  drinkType     String // whisky | rum | vodka | gin | beer | wine | other
-  pegs          Float
-  pegMl         Float
-  abv           Float // percent
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date           DateTime @db.Date
+  drinkType      String // whisky | rum | vodka | gin | beer | wine | other
+  pegs           Float
+  pegMl          Float
+  abv            Float // percent
   standardDrinks Float // 1 standard drink = 10 g pure alcohol
-  createdAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
 
   @@index([userId, date])
 }
 
 model SmokingLog {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date      DateTime @db.Date
-  type      String // cigarette | bidi | vape | hookah | other
-  count     Int
-  createdAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime @db.Date
+  type        String // cigarette | bidi | vape | hookah | other
+  count       Int
+  // Which cigarette (id from src/cigarettes.ts, "pack" = values typed from the pack) and its smoke per stick
+  product     String?
+  productName String?
+  nicotineMg  Float?
+  tarMg       Float?
+  coMg        Float?
+  createdAt   DateTime @default(now())
 
   @@index([userId, date])
 }
