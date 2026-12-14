@@ -3,6 +3,8 @@ import cors from "cors";
 import { config, errorHandler, prisma } from "./lib.js";
 import { authRouter, meRouter } from "./routes/auth.js";
 import { logsRouter } from "./routes/logs.js";
+import { myFoodsRouter } from "./routes/myfoods.js";
+import { myExercisesRouter } from "./routes/myexercises.js";
 import { analysisRouter } from "./routes/analysis.js";
 import { healthRouter } from "./routes/health.js";
 import { catalogRouter } from "./routes/catalog.js";
@@ -38,6 +40,8 @@ app.get("/healthz", async (_req, res) => {
 });
 
 app.use("/auth", authRouter);
+app.use("/me/foods", myFoodsRouter);
+app.use("/me/exercises", myExercisesRouter);
 app.use("/me", meRouter);
 app.use("/logs", logsRouter);
 app.use("/analysis", analysisRouter);

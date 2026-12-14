@@ -133,9 +133,22 @@ export interface Exercise {
   name: string;
   met: number;
   category: string;
+  muscle?: string | null;
 }
 
-export interface FoodLog { id: string; meal: string; name: string; quantity: number; unit: string; calories: number; protein: number; carbs: number; fat: number }
+export interface FoodLog {
+  id: string;
+  meal: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  foodItemId: number | null;
+  userFoodId: string | null;
+}
 export interface DrinkLog { id: string; type: string; quantityMl: number }
 export interface AlcoholLog { id: string; drinkType: string; pegs: number; pegMl: number; abv: number; standardDrinks: number }
 export interface SmokingLog {
@@ -162,7 +175,19 @@ export interface Cigarette {
   coMg: number;
   note: string;
 }
-export interface ExerciseLog { id: string; name: string; durationMin: number; intensity: string; caloriesBurned: number; notes: string | null; source: "manual" | "apple" }
+export interface ExerciseLog {
+  id: string;
+  name: string;
+  durationMin: number;
+  intensity: string;
+  caloriesBurned: number;
+  notes: string | null;
+  source: "manual" | "apple";
+  muscle: string | null;
+  weightKg: number | null;
+  reps: number | null;
+  sets: number | null;
+}
 export interface OtherActivity { id: string; name: string; durationMin: number | null; notes: string | null }
 export interface Checkin { sleepHours: number | null; mood: number | null; stress: number | null; weightKg: number | null; notes: string | null }
 
@@ -344,4 +369,100 @@ export interface FoodLookup {
   productsFirst: boolean;
   /** USDA wasn't searched because Indian foods matched; ?intl=1 adds it */
   hasIntl: boolean;
+}
+
+// ---------- My foods, my exercises ----------
+
+export interface Ingredient { name: string; amount: string; calories: number; protein: number; carbs: number; fat: number }
+
+/** A member's saved food, salad or meal. Values are per one portion (unit). */
+export interface UserFood {
+  id: string;
+  name: string;
+  kind: "food" | "salad" | "meal";
+  unit: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  ingredients: Ingredient[] | null;
+  servings: number;
+  timesUsed: number;
+}
+
+export interface UserExercise { id: string; name: string; category: string; muscle: string; met: number }
+
+export interface LiftHistory {
+  name: string;
+  last: { date: string; weightKg: number; reps: number };
+  best: { weightKg: number; reps: number; e1rm: number };
+}
+
+// ---------- Calendar ----------
+
+export interface MonthDay {
+  date: string;
+  foods: number;
+  calories: number;
+  protein: number;
+  cigarettes: number;
+  standardDrinks: number;
+  sleepHours: number | null;
+  exerciseMin: number;
+  score: number | null;
+}
+export interface MonthSummary {
+  month: string;
+  goals: { calorieGoal: number; proteinG: number | null; sleepGoalHours: number };
+  days: MonthDay[];
+}
+
+// ---------- Habit effects ----------
+
+export interface Comparison {
+  key: string;
+  label: string;
+  unit: string;
+  better: "higher" | "lower";
+  with: number;
+  without: number;
+  nWith: number;
+  nWithout: number;
+  diff: number;
+  worse: boolean;
+  text: string;
+}
+
+export interface Effects {
+  range: { from: string; to: string; days: number };
+  daysLogged: number;
+  sleepGoalHours: number;
+  alcohol: { total: number; drinkingDays: number; heavyDays: number; emptyKcal: number; fatKg: number; comparisons: Comparison[] };
+  smoking: { total: number; smokingDays: number; lifeLostMin: number; tarG: number; nicotineMg: number; comparisons: Comparison[] };
+  sleep: { nights: number; avgHours: number | null; shortNights: number; debtHours: number; comparisons: Comparison[] };
+  weeks: { from: string; drinks: number; cigarettes: number; sleepHours: number | null; score: number | null }[];
+}
+
+// ---------- Strength forecast ----------
+
+export interface LiftForecast {
+  name: string;
+  muscle: string | null;
+  sessions: { date: string; weightKg: number; reps: number; e1rm: number }[];
+  last: { date: string; weightKg: number; reps: number; e1rm: number };
+  best: { date: string; weightKg: number; reps: number; e1rm: number };
+  trendPctWeek: number | null;
+  action: "heavier" | "hold" | "lighter";
+  nextWeightKg: number;
+  nextReps: number;
+  predictedE1rm: number;
+  why: string[];
+}
+
+export interface Strength {
+  today: string;
+  readiness: { score: number; reasons: { text: string; penalty: number }[]; good: string[] };
+  weeksInARow: number;
+  deloadDue: boolean;
+  lifts: LiftForecast[];
 }

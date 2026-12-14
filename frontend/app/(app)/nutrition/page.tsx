@@ -6,6 +6,7 @@ import { api, type DayLog, type FoodItem, type FoodLog } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dayTitle, shiftDay, today } from "@/lib/date";
 import { LogSheet } from "@/components/LogSheets";
+import { MyFoods } from "@/components/MyFoods";
 import { GOAL_META, MACRO_COLORS, MacroBar, planExplainer, TargetsGrid } from "@/components/Targets";
 import { Card, CompactTitle, cx, Section, useToast } from "@/components/ui";
 
@@ -29,6 +30,7 @@ export default function NutritionPage() {
   const [day, setDay] = useState<DayLog | null>(null);
   const [foods, setFoods] = useState<FoodItem[]>(foodCache ?? []);
   const [addTo, setAddTo] = useState<string | null>(null);
+  const [saved, setSaved] = useState(0);
 
   const load = useCallback(async () => setDay(await api<DayLog>(`/logs/day?date=${date}`)), [date]);
   useEffect(() => {
@@ -96,9 +98,14 @@ export default function NutritionPage() {
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink2">Nutrition · {dayTitle(date)}</p>
           <h1 className="text-[34px] font-extrabold leading-tight tracking-[-0.03em]">Fuel</h1>
         </div>
+        <div className="flex items-center gap-2">
+        <Link href="/calendar" aria-label="Food calendar" className="liquid pressable flex h-11 w-11 items-center justify-center rounded-full text-[20px]">
+          📅
+        </Link>
         <div className="liquid flex items-center rounded-full p-1">
           <NavBtn onClick={() => setDate(shiftDay(date, -1))} label="Previous day">‹</NavBtn>
           <NavBtn onClick={() => setDate(shiftDay(date, 1))} label="Next day" disabled={isToday}>›</NavBtn>
+        </div>
         </div>
       </div>
 
@@ -208,6 +215,15 @@ export default function NutritionPage() {
         })}
         {day && day.food.length > 0 && <p className="-mt-3 px-5 pb-6 text-[13px] text-ink2">Tap a food to delete it. P = protein, C = carbs, F = fat, in grams.</p>}
 
+        <MyFoods
+          version={saved}
+          onAdd={async (f) => {
+            await api("/logs/food", { body: { date, meal: mealNow(), userFoodId: f.id, quantity: 1 } });
+            toast(`Added ${f.name}`);
+            await load();
+          }}
+        />
+
         {targets && (
           <Section title="Your daily plan" footer={planExplainer(targets)}>
             <TargetsGrid t={targets} />
@@ -221,7 +237,10 @@ export default function NutritionPage() {
         )}
       </div>
 
-      <LogSheet kind={addTo ? "food" : null} meal={addTo ?? undefined} date={date} onClose={() => setAddTo(null)} onSaved={load} />
+      <LogSheet kind={addTo ? "food" : null} meal={addTo ?? undefined} date={date} onClose={() => setAddTo(null)} onSaved={() => {
+          setSaved((v) => v + 1);
+          load().catch(() => {});
+        }} />
     </div>
   );
 }

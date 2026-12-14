@@ -176,6 +176,38 @@ const exercises: [string, number, string][] = [
   ["Hiking / Trekking", 6, "Outdoor"],
 ];
 
+// Single lifts, for tracking the weight lifted. [name, target muscle]; MET 5 (Compendium: vigorous resistance training)
+const lifts: [string, string][] = [
+  ["Bench Press (barbell)", "Chest · Middle chest (sternal head)"],
+  ["Incline Bench Press", "Chest · Upper chest (clavicular head)"],
+  ["Decline Bench Press", "Chest · Lower chest (costal head)"],
+  ["Dumbbell Press", "Chest · Middle chest (sternal head)"],
+  ["Chest Fly / Pec Deck", "Chest · Middle chest (sternal head)"],
+  ["Lat Pulldown", "Back · Lats (latissimus dorsi)"],
+  ["Pull-up / Chin-up", "Back · Lats (latissimus dorsi)"],
+  ["Barbell Row", "Back · Middle traps & rhomboids"],
+  ["Seated Cable Row", "Back · Middle traps & rhomboids"],
+  ["Shrugs", "Back · Upper traps"],
+  ["Deadlift", "Back · Lower back (erector spinae)"],
+  ["Overhead Press", "Shoulders · Front delt (anterior)"],
+  ["Lateral Raise", "Shoulders · Side delt (lateral)"],
+  ["Rear Delt Fly / Face Pull", "Shoulders · Rear delt (posterior)"],
+  ["Barbell Curl", "Biceps · Short head"],
+  ["Incline Dumbbell Curl", "Biceps · Long head"],
+  ["Preacher Curl", "Biceps · Short head"],
+  ["Hammer Curl", "Biceps · Brachialis"],
+  ["Triceps Pushdown", "Triceps · Lateral head"],
+  ["Overhead Triceps Extension", "Triceps · Long head"],
+  ["Close-grip Bench Press", "Triceps · Medial head"],
+  ["Back Squat", "Quads · Vastus lateralis (outer)"],
+  ["Leg Press", "Quads · Vastus lateralis (outer)"],
+  ["Leg Extension", "Quads · Rectus femoris"],
+  ["Romanian Deadlift", "Hamstrings · Biceps femoris"],
+  ["Leg Curl", "Hamstrings · Semitendinosus & semimembranosus"],
+  ["Hip Thrust", "Glutes · Gluteus maximus"],
+  ["Calf Raise", "Calves · Gastrocnemius"],
+];
+
 async function main() {
   for (const [name, unit, calories, protein, carbs, fat, category] of foods) {
     await prisma.foodItem.upsert({
@@ -187,7 +219,10 @@ async function main() {
   for (const [name, met, category] of exercises) {
     await prisma.exercise.upsert({ where: { name }, create: { name, met, category }, update: {} });
   }
-  console.log(`Seeded ${foods.length} foods and ${exercises.length} exercises`);
+  for (const [name, muscle] of lifts) {
+    await prisma.exercise.upsert({ where: { name }, create: { name, met: 5, category: "Weights", muscle }, update: { muscle } });
+  }
+  console.log(`Seeded ${foods.length} foods and ${exercises.length + lifts.length} exercises`);
   await bootstrapAccounts();
 }
 

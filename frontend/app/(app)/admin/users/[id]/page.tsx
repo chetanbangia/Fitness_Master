@@ -2,13 +2,15 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { api, type DayLog, type Profile, type Forecast, type Summary, type Targets, type User } from "@/lib/api";
+import { api, type DayLog, type Profile, type Effects, type Forecast, type Strength, type Summary, type Targets, type User } from "@/lib/api";
 import { ACTIVITY_META, GOAL_META, MACRO_COLORS, MacroBar, TargetsGrid, WaterSteps } from "@/components/Targets";
 import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokeDetail, smokeLine } from "@/lib/harms";
 import { useAuth } from "@/lib/auth";
 import { dayTitle, shiftDay, shortDay, timeAgo, today } from "@/lib/date";
 import { InsightsView } from "@/components/InsightsView";
 import { ForecastView } from "@/components/ForecastView";
+import { HabitsView } from "@/components/HabitsView";
+import { StrengthView } from "@/components/StrengthView";
 import { Button, Card, ErrorText, Field, List, Row, Section, Segmented, Sheet, Spinner, Toggle, useToast } from "@/components/ui";
 
 interface Detail {
@@ -52,6 +54,8 @@ function AdminUser() {
 
   const fetchSummary = useCallback((days: number) => api<Summary>(`/admin/users/${id}/summary?days=${days}&end=${today()}`), [id]);
   const fetchForecast = useCallback((days: number) => api<Forecast>(`/admin/users/${id}/forecast?days=${days}&today=${today()}`), [id]);
+  const fetchEffects = useCallback((days: number) => api<Effects>(`/admin/users/${id}/effects?days=${days}&end=${today()}`), [id]);
+  const fetchStrength = useCallback(() => api<Strength>(`/admin/users/${id}/strength?today=${today()}`), [id]);
 
   if (!d) return <div className="flex justify-center py-20"><Spinner /></div>;
   const u = d.user;
@@ -133,6 +137,10 @@ function AdminUser() {
             <DayFocus id={u.id} name={u.name.split(" ")[0]} profile={p} targets={d.targets} />
             <ForecastView fetchForecast={fetchForecast} who={u.name.split(" ")[0]} />
             <InsightsView fetchSummary={fetchSummary} />
+            <h2 className="px-5 pb-3 pt-2 text-[22px] font-bold">Habit effects</h2>
+            <HabitsView fetchEffects={fetchEffects} />
+            <h2 className="px-5 pb-3 pt-2 text-[22px] font-bold">Strength next week</h2>
+            <StrengthView fetchStrength={fetchStrength} who={u.name.split(" ")[0]} />
           </>
         )
       ) : (
@@ -415,7 +423,7 @@ function DayFocus({ id, name, profile, targets }: { id: string; name: string; pr
               <Row
                 key={e.id}
                 label={e.name}
-                detail={`${e.source === "apple" ? "iPhone · " : ""}${e.durationMin} min · ${e.intensity}${e.notes ? ` · ${e.notes}` : ""}`}
+                detail={[e.weightKg != null && `${e.weightKg} kg × ${e.reps ?? 1}${e.sets ? ` × ${e.sets} sets` : ""}`, e.muscle?.split(" · ")[0], e.source === "apple" && "iPhone", `${e.durationMin} min · ${e.intensity}`, e.notes].filter(Boolean).join(" · ")}
                 value={`${e.caloriesBurned} kcal`}
               />
             ))}

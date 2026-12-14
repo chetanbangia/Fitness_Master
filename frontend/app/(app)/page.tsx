@@ -394,7 +394,7 @@ function Entries({
                 key={e.id}
                 icon={<KindIcon kind="exercise" size={36} />}
                 label={e.name}
-                detail={`${e.source === "apple" ? "Fitness app · " : ""}${e.durationMin} min · ${e.intensity}${e.notes ? ` · ${e.notes}` : ""}`}
+                detail={[e.weightKg != null && `${e.weightKg} kg × ${e.reps ?? 1}${e.sets ? ` × ${e.sets} sets` : ""}`, e.muscle?.split(" · ")[0], e.source === "apple" && "Fitness app", `${e.durationMin} min · ${e.intensity}`, e.notes].filter(Boolean).join(" · ")}
                 value={`${e.caloriesBurned} kcal`}
                 onClick={() => onDelete("exercise", e.id, e.name)}
               />

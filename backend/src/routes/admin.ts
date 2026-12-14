@@ -7,7 +7,9 @@ import { publicUser, requireAdmin, requireUser } from "../auth.js";
 import { analyze } from "../analysis.js";
 import { forecast } from "../forecast.js";
 import { getDay } from "./logs.js";
-import { parseForecast, parseRange } from "./analysis.js";
+import { parseEffects, parseForecast, parseRange, todayParam } from "./analysis.js";
+import { effects } from "../effects.js";
+import { strengthForecast } from "../strength.js";
 import { passwordSchema } from "./auth.js";
 import { targetsFor } from "../targets.js";
 
@@ -191,6 +193,25 @@ adminRouter.get(
     await assertShared(id);
     const { days, today } = parseForecast(req.query);
     res.json(await forecast(id, today, days));
+  }),
+);
+
+adminRouter.get(
+  "/users/:id/effects",
+  ah(async (req, res) => {
+    const id = String(req.params.id);
+    await assertShared(id);
+    const { days, end } = parseEffects(req.query);
+    res.json(await effects(id, end, days));
+  }),
+);
+
+adminRouter.get(
+  "/users/:id/strength",
+  ah(async (req, res) => {
+    const id = String(req.params.id);
+    await assertShared(id);
+    res.json(await strengthForecast(id, todayParam(req.query)));
   }),
 );
 
