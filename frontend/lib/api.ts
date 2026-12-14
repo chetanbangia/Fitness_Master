@@ -319,7 +319,8 @@ export type Forecast =
 // ---------- Online food lookup (Open Food Facts + USDA) ----------
 
 export interface ExtFood {
-  source: "off" | "usda";
+  /** ifct = Indian Food Composition Tables 2017 (ICMR-NIN) */
+  source: "ifct" | "off" | "usda";
   id: string;
   name: string;
   brand: string | null;
@@ -329,11 +330,18 @@ export interface ExtFood {
   portions: { label: string; amount: number }[];
   /** false: fetch /catalog/lookup/usda/:id for the portion sizes */
   complete: boolean;
+  note?: string;
+  /** Open Food Facts: sold in India */
+  india?: boolean;
 }
 
 export interface FoodLookup {
+  /** Indian foods (IFCT 2017 + a few everyday foods it lacks) */
+  indian: ExtFood[];
   products: ExtFood[];
   foods: ExtFood[];
   errors: string[];
   productsFirst: boolean;
+  /** USDA wasn't searched because Indian foods matched; ?intl=1 adds it */
+  hasIntl: boolean;
 }

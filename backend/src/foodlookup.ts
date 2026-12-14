@@ -8,6 +8,7 @@
  * Results are cached in memory for a day so repeat searches don't spend the rate limit.
  */
 import { HttpError } from "./lib.js";
+import { searchIndian } from "./indianfoods.js";
 
 export interface Per100 {
   kcal: number;
@@ -26,7 +27,7 @@ export interface Portion {
 }
 
 export interface ExtFood {
-  source: "off" | "usda";
+  source: "ifct" | "off" | "usda";
   id: string;
   name: string;
   brand: string | null;
@@ -36,6 +37,10 @@ export interface ExtFood {
   portions: Portion[];
   /** False for USDA search hits: GET /catalog/lookup/usda/:id has the portion sizes. */
   complete: boolean;
+  /** Where the numbers come from, in a few words. */
+  note?: string;
+  /** Open Food Facts only: the product is sold in India. */
+  india?: boolean;
 }
 
 const USDA_KEY = () => (process.env.USDA_API_KEY ?? "").trim() || "DEMO_KEY";
@@ -56,10 +61,10 @@ async function cached<T>(key: string, fn: () => Promise<T>): Promise<T> {
 async function getJson(url: string, opts: { ua?: boolean } = {}) {
   const headers: Record<string, string> = opts.ua ? { "User-Agent": UA, Accept: "application/json" } : {};
   // USDA's gateway now and then answers a good request with an empty 400 page: retry twice
-  let r = await fetch(url, { headers, signal: AbortSignal.timeout(9000) });
+  let r = await fetch(url, { headers, signal: AbortSignal.timeout(6000) });
   for (let i = 0; i < 2 && r.status === 400 && (r.headers.get("content-type") ?? "").includes("html"); i++) {
     await r.body?.cancel();
-    r = await fetch(url, { headers, signal: AbortSignal.timeout(9000) });
+    r = await fetch(url, { headers, signal: AbortSignal.timeout(6000) });
   }
   if (r.status === 429) throw new HttpError(503, "Food database is busy, try again in a minute");
   if (!r.ok) throw new HttpError(502, `Food database error (${r.status})`);
@@ -126,6 +131,7 @@ function fromOff(p: any): ExtFood | null {
     },
     portions,
     complete: true,
+    india: (p.countries_tags ?? []).includes("en:india"),
   };
 }
 
@@ -252,27 +258,41 @@ export function usdaFood(id: string) {
   });
 }
 
-/** Both databases at once; one being down or rate-limited doesn't hide the other. */
-export async function lookup(q: string) {
+/**
+ * Indian standards first: IFCT 2017 (official Indian values), then packaged products sold in India.
+ * USDA is only asked when nothing Indian matches, or when the member taps "international results".
+ */
+export async function lookup(q: string, intl = false) {
   const query = q.trim().slice(0, 100);
   if (query.length < 2) throw new HttpError(400, "Type at least 2 letters");
   if (/^\d{8,14}$/.test(query)) {
     const p = await productByBarcode(query).catch(() => null);
-    return { products: p ? [p] : [], foods: [], errors: [] as string[], productsFirst: true };
+    return { indian: [] as ExtFood[], products: p ? [p] : [], foods: [] as ExtFood[], errors: [] as string[], productsFirst: true, hasIntl: false };
   }
-  const [products, foods] = await Promise.allSettled([searchProducts(query), searchUsda(query)]);
+  const indian = searchIndian(query);
+  const askUsda = intl || indian.length === 0;
+  const [products, foods] = await Promise.allSettled([
+    searchProducts(query),
+    askUsda ? searchUsda(query) : Promise.resolve([] as ExtFood[]),
+  ]);
   const errors: string[] = [];
   if (products.status === "rejected") errors.push(`Open Food Facts: ${(products.reason as Error).message}`);
   if (foods.status === "rejected") errors.push(`USDA: ${(foods.reason as Error).message}`);
-  const prods = products.status === "fulfilled" ? products.value : [];
+  const all = products.status === "fulfilled" ? products.value : [];
+  // Products sold in India only, unless there are none (then foreign ones, marked as such)
+  const inIndia = all.filter((p) => p.india);
+  const prods = inIndia.length ? inIndia : all;
   // A brand search ("verka shakti milk") lists products first; a plain food ("broccoli") lists USDA first
   const words = query.toLowerCase().split(/\s+/);
   const named = (f: ExtFood) => words.every((w) => f.name.toLowerCase().includes(w));
   const productsFirst = prods.length > 0 && words.length >= 2 && named(prods[0]);
   return {
+    indian,
     products: prods,
     foods: foods.status === "fulfilled" ? foods.value : [],
     errors,
     productsFirst,
+    /** USDA wasn't asked: the app can offer "show international results". */
+    hasIntl: !askUsda,
   };
 }
