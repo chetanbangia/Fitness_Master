@@ -30,6 +30,7 @@ model User {
   foodLogs        FoodLog[]
   myFoods         UserFood[]
   myExercises     UserExercise[]
+  workoutSessions WorkoutSession[]
   drinkLogs       DrinkLog[]
   alcoholLogs     AlcoholLog[]
   smokingLogs     SmokingLog[]
@@ -37,8 +38,8 @@ model User {
   otherActivities OtherActivity[]
   checkins        Checkin[]
   healthMetrics   HealthMetric[]
-  invitesCreated  Invite[]        @relation("InviteCreator")
-  inviteUsed      Invite?         @relation("InviteUser")
+  invitesCreated  Invite[]         @relation("InviteCreator")
+  inviteUsed      Invite?          @relation("InviteUser")
 }
 
 model Profile {
@@ -213,28 +214,60 @@ model UserFood {
 }
 
 model ExerciseLog {
-  id             String   @id @default(cuid())
+  id             String        @id @default(cuid())
   userId         String
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date           DateTime @db.Date
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date           DateTime      @db.Date
   exerciseId     Int?
   userExerciseId String?
   name           String
   muscle         String?
-  // Heaviest set of the session: weight × reps, over how many sets
+  category       String? // the exercise's category when logged (Weights, Stretching, Cardio, ...)
+  met            Float? // the exercise's MET when logged (energy cost, Compendium of Physical Activities)
+  // Summary of setList: the best set (highest estimated one-rep max) and how many sets
   weightKg       Float?
   reps           Int?
   sets           Int?
   holdSec        Int? // stretches: seconds each hold
-  durationMin    Float
+  setList        ExerciseSet[]
+  // Only for timed activities (cardio, sports, yoga, iPhone workouts). Gym exercises done in sets
+  // have no duration of their own: the gym session (WorkoutSession) carries the time and calories.
+  durationMin    Float?
   intensity      String // low | moderate | high
   caloriesBurned Float
   notes          String?
-  source         String   @default("manual") // manual | apple (imported from the iPhone Fitness app)
+  source         String        @default("manual") // manual | apple (imported from the iPhone Fitness app)
   externalId     String? // id of the imported workout, so re-syncing never duplicates it
-  createdAt      DateTime @default(now())
+  createdAt      DateTime      @default(now())
 
   @@unique([userId, externalId])
+  @@index([userId, date])
+}
+
+// One set of a gym exercise: weight × reps, reps alone (bodyweight) or a hold (stretches)
+model ExerciseSet {
+  id            String      @id @default(cuid())
+  exerciseLogId String
+  log           ExerciseLog @relation(fields: [exerciseLogId], references: [id], onDelete: Cascade)
+  position      Int // 1, 2, 3 ... in the order done
+  weightKg      Float?
+  reps          Int?
+  holdSec       Int?
+
+  @@index([exerciseLogId])
+}
+
+// Time at the gym: arrived and left (local "HH:MM"); endTime is empty while still there
+model WorkoutSession {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  startTime String
+  endTime   String?
+  notes     String?
+  createdAt DateTime @default(now())
+
   @@index([userId, date])
 }
 

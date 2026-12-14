@@ -164,7 +164,7 @@ const exercises: [string, number, string][] = [
   ["Core / Abs", 3.8, "Gym sessions"],
   ["Yoga", 2.5, "Yoga & Pilates"],
   ["Power Yoga", 4, "Yoga & Pilates"],
-  ["Full Stretching Routine", 2.3, "Stretching"],
+  ["Full Stretching Routine", 2.3, "Yoga & Pilates"],
   ["Pilates", 3, "Yoga & Pilates"],
   ["Cricket", 4.8, "Sports"],
   ["Football", 7, "Sports"],

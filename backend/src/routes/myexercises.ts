@@ -49,22 +49,38 @@ myExercisesRouter.delete(
 /** Estimated one-rep max (Epley): weight × (1 + reps / 30). One rep = the weight itself. */
 export const e1rm = (w: number, reps: number) => (reps <= 1 ? w : w * (1 + reps / 30));
 
-/** Last and best set per exercise, for "last time: 40 kg × 8" hints while logging. */
+/**
+ * Per exercise done in sets: the sets of the last time (to start from them when logging again)
+ * and the best weighted set ever (highest estimated one-rep max).
+ */
 myExercisesRouter.get(
   "/lifts",
   ah(async (req, res) => {
     const rows = await prisma.exerciseLog.findMany({
-      where: { userId: req.user!.id, weightKg: { not: null } },
+      where: { userId: req.user!.id, setList: { some: {} } },
+      include: { setList: { orderBy: { position: "asc" } } },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       take: 500,
     });
-    const by = new Map<string, { name: string; last: { date: string; weightKg: number; reps: number }; best: { weightKg: number; reps: number; e1rm: number } }>();
+    type Lift = {
+      name: string;
+      lastDate: string;
+      lastSets: { weightKg: number | null; reps: number | null; holdSec: number | null }[];
+      best: { weightKg: number; reps: number; e1rm: number } | null;
+    };
+    const by = new Map<string, Lift>();
     for (const r of rows) {
-      const reps = r.reps ?? 1;
-      const est = round(e1rm(r.weightKg!, reps), 1);
-      const cur = by.get(r.name);
-      if (!cur) by.set(r.name, { name: r.name, last: { date: formatDay(r.date), weightKg: r.weightKg!, reps }, best: { weightKg: r.weightKg!, reps, e1rm: est } });
-      else if (est > cur.best.e1rm) cur.best = { weightKg: r.weightKg!, reps, e1rm: est };
+      let cur = by.get(r.name);
+      if (!cur) {
+        cur = { name: r.name, lastDate: formatDay(r.date), lastSets: r.setList.map((x) => ({ weightKg: x.weightKg, reps: x.reps, holdSec: x.holdSec })), best: null };
+        by.set(r.name, cur);
+      }
+      for (const x of r.setList) {
+        if (x.weightKg == null) continue;
+        const reps = x.reps ?? 1;
+        const est = round(e1rm(x.weightKg, reps), 1);
+        if (!cur.best || est > cur.best.e1rm) cur.best = { weightKg: x.weightKg, reps, e1rm: est };
+      }
     }
     res.json({ lifts: [...by.values()] });
   }),

@@ -195,19 +195,40 @@ export interface Cigarette {
   coMg: number;
   note: string;
 }
+/** One set: weight × reps, reps alone, or a hold in seconds. */
+export interface ExerciseSet {
+  weightKg: number | null;
+  reps: number | null;
+  holdSec: number | null;
+}
 export interface ExerciseLog {
   id: string;
   name: string;
-  durationMin: number;
+  exerciseId: number | null;
+  userExerciseId: string | null;
+  category: string | null;
+  /** Timed activities only (cardio, sports, yoga, iPhone workouts); gym exercises use the gym session */
+  durationMin: number | null;
   intensity: string;
   caloriesBurned: number;
   notes: string | null;
   source: "manual" | "apple";
   muscle: string | null;
+  /** Summary: the best set and how many sets */
   weightKg: number | null;
   reps: number | null;
   sets: number | null;
   holdSec: number | null;
+  setList: (ExerciseSet & { position: number })[];
+}
+/** Time at the gym: arrived and left ("HH:MM"); endTime is null while still there. */
+export interface WorkoutSession {
+  id: string;
+  startTime: string;
+  endTime: string | null;
+  notes: string | null;
+  minutes: number | null;
+  caloriesBurned: number | null;
 }
 export interface OtherActivity { id: string; name: string; durationMin: number | null; notes: string | null }
 export interface Checkin { sleepHours: number | null; mood: number | null; stress: number | null; weightKg: number | null; notes: string | null }
@@ -219,6 +240,7 @@ export interface DayLog {
   alcohol: AlcoholLog[];
   smoking: SmokingLog[];
   exercise: ExerciseLog[];
+  sessions: WorkoutSession[];
   other: OtherActivity[];
   checkin: Checkin | null;
   health: Record<string, number>;
@@ -413,10 +435,12 @@ export interface UserFood {
 
 export interface UserExercise { id: string; name: string; category: string; muscle: string; met: number }
 
+/** Per exercise done in sets: last time's sets and the best weighted set. */
 export interface LiftHistory {
   name: string;
-  last: { date: string; weightKg: number; reps: number };
-  best: { weightKg: number; reps: number; e1rm: number };
+  lastDate: string;
+  lastSets: ExerciseSet[];
+  best: { weightKg: number; reps: number; e1rm: number } | null;
 }
 
 // ---------- Calendar ----------

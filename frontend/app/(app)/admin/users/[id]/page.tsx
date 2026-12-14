@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api, type DayLog, type Profile, type Effects, type Forecast, type Strength, type Summary, type Targets, type User } from "@/lib/api";
-import { setsText } from "@/lib/workout";
+import { clockText, durationText, setsText } from "@/lib/workout";
 import { ACTIVITY_META, GOAL_META, MACRO_COLORS, MacroBar, TargetsGrid, WaterSteps } from "@/components/Targets";
 import { alcoholHarm, minutesText, MIN_LIFE_PER_CIGARETTE, sleepHarm, smokeDetail, smokeLine } from "@/lib/harms";
 import { useAuth } from "@/lib/auth";
@@ -417,15 +417,29 @@ function DayFocus({ id, name, profile, targets }: { id: string; name: string; pr
         </Section>
       )}
 
-      {day.exercise.length > 0 && (
-        <Section title={`Workouts · ${Math.round(day.exercise.reduce((n, e) => n + e.durationMin, 0))} min`}>
+      {(day.exercise.length > 0 || day.sessions.length > 0) && (
+        <Section
+          title={`Workouts · ${durationText(day.sessions.reduce((n, x) => n + (x.minutes ?? 0), 0) + day.exercise.reduce((n, e) => n + (e.durationMin ?? 0), 0))}`}
+        >
           <List>
+            {day.sessions.map((x) => (
+              <Row
+                key={x.id}
+                label={x.endTime ? `⏱ Gym ${clockText(x.startTime)} – ${clockText(x.endTime)}` : `⏱ At the gym since ${clockText(x.startTime)}`}
+                detail={[x.minutes != null && durationText(x.minutes), x.notes].filter(Boolean).join(" · ") || undefined}
+                value={x.caloriesBurned ? `${x.caloriesBurned} kcal` : undefined}
+              />
+            ))}
             {day.exercise.map((e) => (
               <Row
                 key={e.id}
                 label={e.name}
-                detail={[setsText(e), e.muscle?.split(" · ")[0], e.source === "apple" && "iPhone", `${e.durationMin} min · ${e.intensity}`, e.notes].filter(Boolean).join(" · ")}
-                value={`${e.caloriesBurned} kcal`}
+                detail={
+                  [setsText(e), e.muscle?.split(" · ")[0], e.source === "apple" && "iPhone", e.durationMin != null && `${durationText(e.durationMin)} · ${e.intensity}`, e.notes]
+                    .filter(Boolean)
+                    .join(" · ") || undefined
+                }
+                value={e.caloriesBurned ? `${e.caloriesBurned} kcal` : undefined}
               />
             ))}
           </List>

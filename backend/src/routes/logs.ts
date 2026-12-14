@@ -5,6 +5,7 @@ import { requireMember, requireUser } from "../auth.js";
 import { cigaretteById } from "../cigarettes.js";
 import { rememberFood } from "./myfoods.js";
 import { goalsFor, loadDays } from "../analysis.js";
+import { isSetBased, sessionCalories, sessionMet, sessionMinutes, summarize, type SetInput } from "../workouts.js";
 
 export const logsRouter = Router();
 logsRouter.use(requireUser, requireMember);
@@ -57,14 +58,13 @@ const schemas = {
     /** One of the member's own exercises (GET /me/exercises) */
     userExerciseId: z.string().max(40).optional(),
     name: z.string().trim().min(1).max(120).optional(),
-    durationMin: z.number().positive().max(600),
-    /** Heaviest set: weight (kg) × reps, and how many sets */
-    weightKg: z.number().min(0).max(600).optional(),
-    reps: z.number().int().min(1).max(100).optional(),
-    sets: z.number().int().min(1).max(30).optional(),
-    /** Stretches: seconds each hold */
-    holdSec: z.number().int().min(5).max(600).optional(),
-    intensity: z.enum(["low", "moderate", "high"]),
+    /** Gym exercises (weights, bodyweight, plyometrics, stretches): every set as done */
+    setList: z.array(z.lazy(() => setSchema)).max(30).optional(),
+    /** Timed activities only (cardio, sports, yoga): gym exercises take their time from the gym session */
+    durationMin: z.number().positive().max(600).optional(),
+    /** Timed activities: rounds or reps, e.g. Sun Salutation */
+    reps: z.number().int().min(1).max(500).optional(),
+    intensity: z.enum(["low", "moderate", "high"]).default("moderate"),
     notes: z.string().trim().max(500).optional(),
   }),
   other: z.object({
@@ -85,6 +85,182 @@ export function standardDrinks(pegs: number, pegMl: number, abv: number) {
 
 const INTENSITY_MET = { low: 3, moderate: 5, high: 8 } as const;
 const INTENSITY_FACTOR = { low: 0.8, moderate: 1, high: 1.2 } as const;
+
+// ---------- Workouts: sets and gym sessions ----------
+
+/** One set: weight × reps (weights), reps (bodyweight, drills) or a hold in seconds (stretches). */
+const setSchema = z
+  .object({
+    weightKg: z.number().min(0).max(600).nullable().optional(),
+    reps: z.number().int().min(1).max(200).nullable().optional(),
+    holdSec: z.number().int().min(5).max(600).nullable().optional(),
+  })
+  .refine((x) => x.weightKg != null || x.reps != null || x.holdSec != null, "Each set needs a weight, reps or a hold time");
+
+const setRows = (sets: SetInput[], from = 0) =>
+  sets.map((x, i) => ({ position: from + i + 1, weightKg: x.weightKg ?? null, reps: x.reps ?? (x.weightKg != null ? 1 : null), holdSec: x.holdSec ?? null }));
+const joinNotes = (a: string | null | undefined, b: string | null | undefined) => [a, b].filter((x) => x && x.trim()).join(" · ") || null;
+const withSets = { setList: { orderBy: { position: "asc" as const } } };
+
+/** The exercise behind a log: one of the member's own, the library, or just a typed name. */
+async function resolveExercise(userId: string, b: { exerciseId?: number; userExerciseId?: string; name?: string }) {
+  if (b.userExerciseId) {
+    const ex = await prisma.userExercise.findFirst({ where: { id: b.userExerciseId, userId } });
+    if (!ex) throw new HttpError(400, "Exercise not found");
+    return { name: ex.name, met: ex.met, muscle: ex.muscle, category: ex.category, exerciseId: null, userExerciseId: ex.id };
+  }
+  if (b.exerciseId) {
+    const ex = await prisma.exercise.findUnique({ where: { id: b.exerciseId } });
+    if (!ex) throw new HttpError(400, "Exercise not found");
+    return { name: ex.name, met: ex.met, muscle: ex.muscle, category: ex.category, exerciseId: ex.id, userExerciseId: null };
+  }
+  if (!b.name) throw new HttpError(400, "Pick an exercise or type a name");
+  return { name: b.name, met: null, muscle: null, category: null, exerciseId: null, userExerciseId: null };
+}
+
+const bodyWeight = async (userId: string) => (await prisma.profile.findUnique({ where: { userId } }))?.weightKg ?? 70;
+const timedCalories = (met: number | null, intensity: keyof typeof INTENSITY_MET, minutes: number, weightKg: number) =>
+  round((met != null ? met * INTENSITY_FACTOR[intensity] : INTENSITY_MET[intensity]) * weightKg * (minutes / 60), 0);
+
+async function saveExercise(userId: string, b: z.infer<(typeof schemas)["exercise"]>) {
+  const ex = await resolveExercise(userId, b);
+  const date = parseDay(b.date);
+  if (isSetBased(ex.category)) {
+    const sets = b.setList ?? [];
+    // The same exercise again on the same day: add the sets to that entry instead of a second line
+    const existing = await prisma.exerciseLog.findFirst({ where: { userId, date, name: ex.name, source: "manual", category: ex.category }, include: withSets });
+    if (existing) {
+      const all: SetInput[] = [...existing.setList, ...sets];
+      await prisma.$transaction([
+        prisma.exerciseSet.createMany({ data: setRows(sets, existing.setList.length).map((r) => ({ ...r, exerciseLogId: existing.id })) }),
+        prisma.exerciseLog.update({ where: { id: existing.id }, data: { ...summarize(all), notes: joinNotes(existing.notes, b.notes) } }),
+      ]);
+      return prisma.exerciseLog.findUniqueOrThrow({ where: { id: existing.id }, include: withSets });
+    }
+    return prisma.exerciseLog.create({
+      data: {
+        userId,
+        date,
+        exerciseId: ex.exerciseId,
+        userExerciseId: ex.userExerciseId,
+        name: ex.name,
+        muscle: ex.muscle,
+        category: ex.category,
+        met: ex.met,
+        ...summarize(sets),
+        setList: { create: setRows(sets) },
+        durationMin: null,
+        intensity: b.intensity,
+        caloriesBurned: 0, // counted in the gym session
+        notes: b.notes,
+      },
+      include: withSets,
+    });
+  }
+  if (!b.durationMin) throw new HttpError(400, "Add how long it took");
+  return prisma.exerciseLog.create({
+    data: {
+      userId,
+      date,
+      exerciseId: ex.exerciseId,
+      userExerciseId: ex.userExerciseId,
+      name: ex.name,
+      muscle: ex.muscle,
+      category: ex.category,
+      met: ex.met,
+      reps: b.reps ?? null,
+      durationMin: b.durationMin,
+      intensity: b.intensity,
+      caloriesBurned: timedCalories(ex.met, b.intensity, b.durationMin, await bodyWeight(userId)),
+      notes: b.notes,
+    },
+    include: withSets,
+  });
+}
+
+const exerciseEdit = z.object({
+  setList: z.array(setSchema).max(30).optional(),
+  durationMin: z.number().positive().max(600).optional(),
+  reps: z.number().int().min(1).max(500).nullable().optional(),
+  intensity: z.enum(["low", "moderate", "high"]).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+/** Edit a logged exercise: its sets, or the time and effort of a timed activity. */
+logsRouter.put(
+  "/exercise/:id",
+  ah(async (req, res) => {
+    const b = exerciseEdit.parse(req.body);
+    const userId = req.user!.id;
+    const log = await prisma.exerciseLog.findFirst({ where: { id: String(req.params.id), userId }, include: withSets });
+    if (!log) throw new HttpError(404, "Entry not found");
+    if (log.source !== "manual") throw new HttpError(400, "Imported from the iPhone: change it in the Fitness app");
+    if (isSetBased(log.category) || log.setList.length) {
+      const sets = b.setList ?? log.setList;
+      await prisma.$transaction([
+        ...(b.setList
+          ? [prisma.exerciseSet.deleteMany({ where: { exerciseLogId: log.id } }), prisma.exerciseSet.createMany({ data: setRows(b.setList).map((r) => ({ ...r, exerciseLogId: log.id })) })]
+          : []),
+        prisma.exerciseLog.update({ where: { id: log.id }, data: { ...summarize(sets), ...(b.notes !== undefined ? { notes: b.notes } : {}) } }),
+      ]);
+    } else {
+      const durationMin = b.durationMin ?? log.durationMin ?? 30;
+      const intensity = b.intensity ?? (log.intensity as keyof typeof INTENSITY_MET);
+      await prisma.exerciseLog.update({
+        where: { id: log.id },
+        data: {
+          durationMin,
+          intensity,
+          caloriesBurned: timedCalories(log.met, intensity, durationMin, await bodyWeight(userId)),
+          ...(b.reps !== undefined ? { reps: b.reps } : {}),
+          ...(b.notes !== undefined ? { notes: b.notes } : {}),
+        },
+      });
+    }
+    res.json({ entry: await prisma.exerciseLog.findUniqueOrThrow({ where: { id: log.id }, include: withSets }) });
+  }),
+);
+
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM");
+const sessionFields = {
+  startTime: clock,
+  endTime: clock.nullable().optional(),
+  notes: z.string().trim().max(300).nullable().optional(),
+};
+const checkLength = (startTime: string, endTime: string | null | undefined) => {
+  const min = sessionMinutes({ startTime, endTime: endTime ?? null });
+  if (min != null && (min < 1 || min > 10 * 60)) throw new HttpError(400, "A gym session must be between 1 minute and 10 hours");
+};
+
+/** Gym time: when you arrived and when you left (leave empty while still there). */
+logsRouter.post(
+  "/session",
+  ah(async (req, res) => {
+    const b = z.object({ date: day, ...sessionFields }).parse(req.body);
+    checkLength(b.startTime, b.endTime);
+    const session = await prisma.workoutSession.create({
+      data: { userId: req.user!.id, date: parseDay(b.date), startTime: b.startTime, endTime: b.endTime ?? null, notes: b.notes ?? null },
+    });
+    res.status(201).json({ session });
+  }),
+);
+
+logsRouter.put(
+  "/session/:id",
+  ah(async (req, res) => {
+    const b = z.object({ startTime: clock.optional(), endTime: sessionFields.endTime, notes: sessionFields.notes }).parse(req.body);
+    const s0 = await prisma.workoutSession.findFirst({ where: { id: String(req.params.id), userId: req.user!.id } });
+    if (!s0) throw new HttpError(404, "Session not found");
+    const startTime = b.startTime ?? s0.startTime;
+    const endTime = b.endTime !== undefined ? b.endTime : s0.endTime;
+    checkLength(startTime, endTime);
+    const session = await prisma.workoutSession.update({
+      where: { id: s0.id },
+      data: { startTime, endTime, ...(b.notes !== undefined ? { notes: b.notes } : {}) },
+    });
+    res.json({ session });
+  }),
+);
 
 logsRouter.post(
   "/:type",
@@ -210,45 +386,7 @@ logsRouter.post(
         break;
       }
       case "exercise": {
-        const b = schemas.exercise.parse(req.body);
-        let name = b.name;
-        let met: number = INTENSITY_MET[b.intensity];
-        let muscle: string | null = null;
-        if (b.userExerciseId) {
-          const ex = await prisma.userExercise.findFirst({ where: { id: b.userExerciseId, userId } });
-          if (!ex) throw new HttpError(400, "Exercise not found");
-          name = ex.name;
-          met = ex.met * INTENSITY_FACTOR[b.intensity];
-          muscle = ex.muscle;
-        } else if (b.exerciseId) {
-          const ex = await prisma.exercise.findUnique({ where: { id: b.exerciseId } });
-          if (!ex) throw new HttpError(400, "Exercise not found");
-          name = ex.name;
-          met = ex.met * INTENSITY_FACTOR[b.intensity];
-          muscle = ex.muscle;
-        }
-        if (!name) throw new HttpError(400, "Pick an exercise or type a name");
-        const profile = await prisma.profile.findUnique({ where: { userId } });
-        const weight = profile?.weightKg ?? 70;
-        entry = await prisma.exerciseLog.create({
-          data: {
-            userId,
-            date: parseDay(b.date),
-            exerciseId: b.userExerciseId ? null : (b.exerciseId ?? null),
-            userExerciseId: b.userExerciseId ?? null,
-            name,
-            muscle,
-            weightKg: b.weightKg ?? null,
-            // Bodyweight moves and stretches have reps or holds and sets without a weight
-            reps: b.reps ?? (b.weightKg != null ? 1 : null),
-            sets: b.sets ?? null,
-            holdSec: b.holdSec ?? null,
-            durationMin: b.durationMin,
-            intensity: b.intensity,
-            caloriesBurned: round(met * weight * (b.durationMin / 60), 0),
-            notes: b.notes,
-          },
-        });
+        entry = await saveExercise(userId, schemas.exercise.parse(req.body));
         break;
       }
       case "other": {
@@ -274,6 +412,7 @@ logsRouter.delete(
       case "smoking": result = await prisma.smokingLog.deleteMany({ where }); break;
       case "exercise": result = await prisma.exerciseLog.deleteMany({ where }); break;
       case "other": result = await prisma.otherActivity.deleteMany({ where }); break;
+      case "session": result = await prisma.workoutSession.deleteMany({ where }); break;
       default: throw new HttpError(404, "Unknown log type");
     }
     if (result.count === 0) throw new HttpError(404, "Entry not found");
@@ -320,16 +459,19 @@ export async function getDay(userId: string, dayStr: string) {
   const date = parseDay(dayStr);
   const where = { userId, date };
   const order = { createdAt: "asc" as const };
-  const [food, drink, alcohol, smoking, exercise, other, checkin, metrics] = await Promise.all([
+  const [food, drink, alcohol, smoking, exercise, other, checkin, metrics, sessions, weightKg] = await Promise.all([
     prisma.foodLog.findMany({ where, orderBy: order }),
     prisma.drinkLog.findMany({ where, orderBy: order }),
     prisma.alcoholLog.findMany({ where, orderBy: order }),
     prisma.smokingLog.findMany({ where, orderBy: order }),
-    prisma.exerciseLog.findMany({ where, orderBy: order }),
+    prisma.exerciseLog.findMany({ where, orderBy: order, include: withSets }),
     prisma.otherActivity.findMany({ where, orderBy: order }),
     prisma.checkin.findUnique({ where: { userId_date: { userId, date } } }),
     prisma.healthMetric.findMany({ where }),
+    prisma.workoutSession.findMany({ where, orderBy: { startTime: "asc" } }),
+    bodyWeight(userId),
   ]);
+  const met = sessionMet(exercise);
   return {
     date: formatDay(date),
     food,
@@ -337,6 +479,10 @@ export async function getDay(userId: string, dayStr: string) {
     alcohol,
     smoking,
     exercise,
+    sessions: sessions.map((x) => {
+      const minutes = sessionMinutes(x);
+      return { ...x, minutes, caloriesBurned: minutes != null ? sessionCalories(minutes, met, weightKg) : null };
+    }),
     other,
     checkin,
     health: Object.fromEntries(metrics.map((m) => [m.metric, m.value])),

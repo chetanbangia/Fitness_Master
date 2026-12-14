@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { api, type DayLog, type Summary } from "@/lib/api";
-import { setsText } from "@/lib/workout";
+import { api, type DayLog, type ExerciseLog, type Summary, type WorkoutSession } from "@/lib/api";
+import { durationText, isSetBased, nowClock, setsText } from "@/lib/workout";
+import { GymSessionCard, GymSessionSheet, GymStrip } from "@/components/GymSession";
 import { dayTitle, shiftDay, timeAgo, today } from "@/lib/date";
 import { useAuth } from "@/lib/auth";
 import { COMPONENT_META } from "@/lib/meta";
@@ -22,6 +23,8 @@ export default function TodayPage() {
   const [day, setDay] = useState<DayLog | null>(null);
   const [stats, setStats] = useState<Summary | null>(null);
   const [sheet, setSheet] = useState<LogKind | null>(null);
+  const [editEx, setEditEx] = useState<ExerciseLog | null>(null);
+  const [gymSheet, setGymSheet] = useState<{ session: WorkoutSession | null } | null>(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
 
   const load = useCallback(async () => {
@@ -43,6 +46,17 @@ export default function TodayPage() {
     try {
       await api(path, { body: { date, ...body } });
       toast(msg);
+      load();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
+
+  // "I've left": the gym session ends now
+  const finishSession = async (x: WorkoutSession) => {
+    try {
+      await api(`/logs/session/${x.id}`, { method: "PUT", body: { endTime: nowClock() } });
+      toast("Gym time saved");
       load();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -212,11 +226,43 @@ export default function TodayPage() {
       )}
 
       {/* Entries */}
-      {!day ? null : <Entries day={day} sleepGoal={profile?.sleepGoalHours ?? 7.5} goal={profile?.goal ?? null} onDelete={remove} onEditCheckin={() => setSheet("checkin")} />}
+      {!day ? null : <Entries
+          day={day}
+          isToday={isToday}
+          sleepGoal={profile?.sleepGoalHours ?? 7.5}
+          goal={profile?.goal ?? null}
+          onDelete={remove}
+          onEditCheckin={() => setSheet("checkin")}
+          onEditExercise={setEditEx}
+          onEditSession={(x) => setGymSheet({ session: x })}
+          onFinishSession={finishSession}
+        />}
 
       </div>
 
-      <LogSheet kind={sheet} date={date} checkin={day?.checkin} onClose={() => setSheet(null)} onSaved={load} />
+      <LogSheet
+        kind={sheet ?? (editEx ? "exercise" : null)}
+        date={date}
+        checkin={day?.checkin}
+        exerciseEntry={sheet ? null : editEx}
+        onClose={() => {
+          setSheet(null);
+          setEditEx(null);
+        }}
+        onSaved={load}
+        gym={
+          <GymStrip
+            sessions={day?.sessions ?? []}
+            isToday={isToday}
+            onOpen={() => {
+              setSheet(null);
+              const list = day?.sessions ?? [];
+              setGymSheet({ session: list.find((x) => !x.endTime) ?? list[list.length - 1] ?? null });
+            }}
+          />
+        }
+      />
+      <GymSessionSheet open={!!gymSheet} date={date} session={gymSheet?.session ?? null} onClose={() => setGymSheet(null)} onSaved={load} />
     </div>
   );
 }
@@ -299,18 +345,29 @@ const MOODS = ["😫", "😕", "😐", "🙂", "😄"];
 
 function Entries({
   day,
+  isToday,
   sleepGoal,
   goal,
   onDelete,
   onEditCheckin,
+  onEditExercise,
+  onEditSession,
+  onFinishSession,
 }: {
   day: DayLog;
+  isToday: boolean;
   sleepGoal: number;
   goal: string | null;
   onDelete: (type: string, id: string, label: string) => void;
   onEditCheckin: () => void;
+  onEditExercise: (e: ExerciseLog) => void;
+  onEditSession: (x: WorkoutSession | null) => void;
+  onFinishSession: (x: WorkoutSession) => void;
 }) {
-  const total = day.food.length + day.drink.length + day.alcohol.length + day.smoking.length + day.exercise.length + day.other.length;
+  const total = day.food.length + day.drink.length + day.alcohol.length + day.smoking.length + day.exercise.length + day.other.length + day.sessions.length;
+  // Workout time: gym sessions plus timed activities (cardio, sports, yoga)
+  const workoutMin = day.sessions.reduce((n, x) => n + (x.minutes ?? 0), 0) + day.exercise.reduce((n, e) => n + (e.durationMin ?? 0), 0);
+  const needsGymTime = !day.sessions.length && day.exercise.some((e) => e.source === "manual" && (isSetBased(e.category) || e.setList.length > 0));
 
   if (total === 0 && !day.checkin) {
     return (
@@ -387,17 +444,43 @@ function Entries({
         </Section>
       )}
 
-      {day.exercise.length > 0 && (
-        <Section title="Workouts">
+      {(day.exercise.length > 0 || day.sessions.length > 0) && (
+        <Section title={`Workouts${workoutMin ? ` · ${durationText(workoutMin)}` : ""}`}>
           <List>
+            {day.sessions.map((x) => (
+              <GymSessionCard key={x.id} session={x} isToday={isToday} onEdit={() => onEditSession(x)} onFinish={() => onFinishSession(x)} />
+            ))}
+            {needsGymTime && (
+              <Row
+                icon={
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-fill text-[18px]" aria-hidden>
+                    ⏱
+                  </span>
+                }
+                label={<span className="text-accent">Add gym time</span>}
+                detail="When you arrived and left: it counts the whole session"
+                chevron
+                onClick={() => onEditSession(null)}
+              />
+            )}
             {day.exercise.map((e) => (
               <Row
                 key={e.id}
                 icon={<KindIcon kind="exercise" size={36} />}
                 label={e.name}
-                detail={[setsText(e), e.muscle?.split(" · ")[0], e.source === "apple" && "Fitness app", `${e.durationMin} min · ${e.intensity}`, e.notes].filter(Boolean).join(" · ")}
-                value={`${e.caloriesBurned} kcal`}
-                onClick={() => onDelete("exercise", e.id, e.name)}
+                detail={
+                  [
+                    setsText(e),
+                    e.durationMin != null && `${durationText(e.durationMin)} · ${e.intensity}`,
+                    e.source === "apple" && "Fitness app",
+                    e.notes,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || undefined
+                }
+                value={e.caloriesBurned ? `${e.caloriesBurned} kcal` : undefined}
+                chevron
+                onClick={() => onEditExercise(e)}
               />
             ))}
           </List>
