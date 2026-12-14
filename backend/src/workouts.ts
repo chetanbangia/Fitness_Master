@@ -30,6 +30,18 @@ export function sessionMet(logs: { category: string | null; met: number | null }
   return mets.length ? mets.reduce((a, b) => a + b, 0) / mets.length : 3.5;
 }
 
+/** A typical bodyweight rep (jumping jack, squat, burpee) takes about 2 seconds. */
+export const SEC_PER_REP = 2;
+
+/**
+ * Time for an activity logged in sets rather than minutes (e.g. 30 jumping jacks with no clock):
+ * the seconds given, else about 2 s a rep. Used only for timed categories, which count their own time.
+ */
+export function setsMinutes(sets: SetInput[]) {
+  const sec = sets.reduce((t, s) => t + (s.holdSec ?? (s.reps ?? 0) * SEC_PER_REP), 0);
+  return Math.max(0.1, Math.round((sec / 60) * 10) / 10);
+}
+
 export const sessionCalories = (minutes: number, met: number, weightKg: number) => Math.round(met * weightKg * (minutes / 60));
 
 export interface SetInput {

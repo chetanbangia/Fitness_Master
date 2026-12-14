@@ -92,10 +92,14 @@ export function doseText(e: Pick<Exercise, "holdSec" | "reps" | "perSide">) {
   return base && e.perSide ? `${base} · each side` : base;
 }
 
-/** One set: "17.5 kg × 8", "15 reps", "45 s hold". */
+/** Seconds as "45 s", "1 min 30 s". */
+export const secText = (sec: number) => (sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min${sec % 60 ? ` ${sec % 60} s` : ""}`);
+
+/** One set: "17.5 kg × 8", "15 reps", "45 s", "30 reps in 45 s". */
 export function setText(s: ExerciseSet) {
   if (s.weightKg != null) return `${s.weightKg} kg × ${s.reps ?? 1}`;
-  if (s.holdSec) return `${s.holdSec} s hold`;
+  if (s.reps && s.holdSec) return `${s.reps} reps in ${secText(s.holdSec)}`;
+  if (s.holdSec) return secText(s.holdSec);
   if (s.reps) return `${s.reps} reps`;
   return "";
 }
