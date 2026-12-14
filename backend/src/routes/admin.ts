@@ -22,7 +22,7 @@ function clientToday(q: unknown) {
   return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : formatDay(new Date());
 }
 
-const LOG_TABLES = ["foodLog", "drinkLog", "alcoholLog", "smokingLog", "exerciseLog", "otherActivity"] as const;
+const LOG_TABLES = ["foodLog", "drinkLog", "alcoholLog", "smokingLog", "exerciseLog", "otherActivity", "workoutSession"] as const;
 
 /** Most recent date the user logged anything (manual logs only). */
 async function lastLogDates(userIds: string[]) {

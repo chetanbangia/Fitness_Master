@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, type Checkin, type Cigarette, type ExtFood, type FoodItem, type UserFood } from "@/lib/api";
+import { api, type ExerciseLog, type Checkin, type Cigarette, type ExtFood, type FoodItem, type UserFood } from "@/lib/api";
 import { MealBuilder } from "./MealBuilder";
 import { ExerciseForm } from "./WorkoutLog";
 import { useAuth } from "@/lib/auth";
@@ -32,6 +32,8 @@ export function LogSheet({
   meal,
   onClose,
   onSaved,
+  exerciseEntry,
+  gym,
 }: {
   kind: LogKind | null;
   date: string;
@@ -40,6 +42,10 @@ export function LogSheet({
   meal?: string;
   onClose: () => void;
   onSaved: () => void;
+  /** Workout only: edit this logged exercise instead of adding one */
+  exerciseEntry?: ExerciseLog | null;
+  /** Workout only: shown above the exercise list (today's gym time) */
+  gym?: React.ReactNode;
 }) {
   const meta = KINDS.find((k) => k.kind === kind);
   const toast = useToast();
@@ -53,7 +59,7 @@ export function LogSheet({
     setError("");
     try {
       await api(path, { method, body: { date, ...body } });
-      toast("Saved");
+      toast(method === "DELETE" ? "Deleted" : "Saved");
       onSaved();
       onClose();
     } catch (e) {
@@ -65,12 +71,12 @@ export function LogSheet({
 
   const props = { save, busy, error };
   return (
-    <Sheet open={!!kind} onClose={onClose} title={meta?.label ?? ""}>
+    <Sheet open={!!kind} onClose={onClose} title={exerciseEntry && kind === "exercise" ? "Edit workout" : (meta?.label ?? "")}>
       {kind === "food" && <FoodForm {...props} initialMeal={meal} />}
       {kind === "drink" && <DrinkForm {...props} />}
       {kind === "alcohol" && <AlcoholForm {...props} />}
       {kind === "smoking" && <SmokingForm {...props} />}
-      {kind === "exercise" && <ExerciseForm {...props} />}
+      {kind === "exercise" && <ExerciseForm {...props} editEntry={exerciseEntry} gym={gym} />}
       {kind === "other" && <OtherForm {...props} />}
       {kind === "checkin" && <CheckinForm {...props} initial={checkin ?? null} />}
     </Sheet>

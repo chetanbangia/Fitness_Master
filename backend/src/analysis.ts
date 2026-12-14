@@ -16,6 +16,7 @@
  *  - Heavy drinking day: ≥ 6 standard drinks (60 g alcohol, WHO "heavy episodic")
  */
 import { addDays, formatDay, parseDay, prisma, round } from "./lib.js";
+import { sessionCalories, sessionMet, sessionMinutes } from "./workouts.js";
 import { targetsFor } from "./targets.js";
 import { FORMATS } from "./cigarettes.js";
 
@@ -139,7 +140,7 @@ export function weightedScore(c: Record<Component, number | null>) {
 
 export async function loadDays(userId: string, from: Date, to: Date, goals: Goals): Promise<DayStats[]> {
   const where = { userId, date: { gte: from, lte: to } };
-  const [food, drinks, alcohol, smoking, exercise, other, checkins, metrics] = await Promise.all([
+  const [food, drinks, alcohol, smoking, exercise, other, checkins, metrics, sessions, profile] = await Promise.all([
     prisma.foodLog.findMany({ where }),
     prisma.drinkLog.findMany({ where }),
     prisma.alcoholLog.findMany({ where }),
@@ -148,7 +149,10 @@ export async function loadDays(userId: string, from: Date, to: Date, goals: Goal
     prisma.otherActivity.findMany({ where, select: { date: true } }),
     prisma.checkin.findMany({ where }),
     prisma.healthMetric.findMany({ where }),
+    prisma.workoutSession.findMany({ where }),
+    prisma.profile.findUnique({ where: { userId }, select: { weightKg: true } }),
   ]);
+  const weightKg = profile?.weightKg ?? 70;
 
   const out: DayStats[] = [];
   for (let d = new Date(from); d <= to; d = addDays(d, 1)) {
@@ -172,14 +176,20 @@ export async function loadDays(userId: string, from: Date, to: Date, goals: Goal
     const fallback = (r: (typeof sm)[number]) => (r.type === "bidi" ? FORMATS.bidi : FORMATS.king);
     const tarMg = sticks.reduce((s, r) => s + r.count * (r.tarMg ?? fallback(r).tarMg), 0);
     const nicotineMg = sticks.reduce((s, r) => s + r.count * (r.nicotineMg ?? fallback(r).nicotineMg), 0);
-    const manualExercise = ex.reduce((s, r) => s + r.durationMin, 0);
+    // Timed activities (cardio, sports, yoga) plus gym sessions (arrived to left; gym exercises have no time of their own)
+    const gym = on(sessions)
+      .map((x) => sessionMinutes(x))
+      .filter((m): m is number => m != null);
+    const gymMin = gym.reduce((s, m) => s + m, 0);
+    const gymKcal = gymMin ? sessionCalories(gymMin, sessionMet(ex), weightKg) : 0;
+    const manualExercise = ex.reduce((s, r) => s + (r.durationMin ?? 0), 0) + gymMin;
     // Manual gym logs and iPhone workouts often describe the same session: take the larger, don't add
     const exerciseMin = Math.max(manualExercise, mt.exercise_minutes ?? 0);
     const steps = mt.steps ?? null;
     const sleepHours = ck?.sleepHours ?? mt.sleep_hours ?? null;
 
     const hasData =
-      f.length + dr.length + al.length + sm.length + ex.length + on(other).length + on(metrics).length > 0 || !!ck;
+      f.length + dr.length + al.length + sm.length + ex.length + on(other).length + on(metrics).length + gym.length > 0 || !!ck;
 
     const components: Record<Component, number | null> = hasData
       ? {
@@ -206,7 +216,7 @@ export async function loadDays(userId: string, from: Date, to: Date, goals: Goal
       carbs: round(f.reduce((s, r) => s + r.carbs, 0), 0),
       fat: round(f.reduce((s, r) => s + r.fat, 0), 0),
       // iPhone "active energy" already includes logged workouts, so take the larger of the two
-      caloriesBurned: round(Math.max(ex.reduce((s, r) => s + r.caloriesBurned, 0), mt.active_energy_kcal ?? 0), 0),
+      caloriesBurned: round(Math.max(ex.reduce((s, r) => s + r.caloriesBurned, 0) + gymKcal, mt.active_energy_kcal ?? 0), 0),
       waterMl: round(waterMl, 0),
       standardDrinks: round(standardDrinks, 1),
       cigarettes,
