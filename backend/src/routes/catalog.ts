@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ah, HttpError, prisma } from "../lib.js";
 import { requireAdmin, requireUser } from "../auth.js";
 import { CIGARETTES, FORMATS } from "../cigarettes.js";
+import { lookup, usdaFood } from "../foodlookup.js";
 
 /** Food and exercise master lists: everyone can read, admins can edit. */
 export const catalogRouter = Router();
@@ -31,6 +32,22 @@ catalogRouter.get(
 catalogRouter.get("/cigarettes", (_req, res) => {
   res.json({ cigarettes: CIGARETTES, formats: FORMATS });
 });
+
+/** Search Open Food Facts (packaged products, barcodes) and USDA (generic foods) for nutrition values. */
+catalogRouter.get(
+  "/lookup",
+  ah(async (req, res) => {
+    res.json(await lookup(String(req.query.q ?? "")));
+  }),
+);
+
+/** A USDA food with its portion sizes. */
+catalogRouter.get(
+  "/lookup/usda/:id",
+  ah(async (req, res) => {
+    res.json({ food: await usdaFood(String(req.params.id)) });
+  }),
+);
 
 const foodSchema = z.object({
   name: z.string().trim().min(1).max(120),
