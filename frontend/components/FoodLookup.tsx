@@ -203,7 +203,7 @@ export function ExtFoodPicker({
           <Stat label="fat" value={`${Math.round(v.fat)} g`} />
         </div>
         {extra.length > 0 && <p className="mt-3 text-center text-[13px] text-ink2">{extra.join(" · ")}</p>}
-        {!loading && <MicroPreview micros={micros} note={food.source === "off" ? "From the pack label: many labels list only a few." : undefined} />}
+        {!loading && <MicroPreview micros={micros} note={food.source === "off" ? (food.note ?? "From the pack label: many labels list only a few.") : undefined} />}
       </div>
       <button className="mt-3 px-1 text-[15px] text-accent" onClick={onBack}>
         ← Back to search

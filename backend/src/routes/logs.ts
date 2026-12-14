@@ -7,7 +7,7 @@ import { Prisma } from "@prisma/client";
 import { rememberFood } from "./myfoods.js";
 import { asMicros, microsSchema, scaleMicros } from "../micros.js";
 import { juiceById, juiceEntry } from "../juices.js";
-import { resolveLocal } from "../resolve.js";
+import { microsFor } from "../resolve.js";
 import { goalsFor, loadDays } from "../analysis.js";
 import { isSetBased, sessionCalories, sessionMet, sessionMinutes, setsMinutes, summarize, type SetInput } from "../workouts.js";
 
@@ -364,7 +364,7 @@ logsRouter.post(
             throw new HttpError(400, "Pick a food from the list, or give a name and calories");
           }
           // Values typed from a label or from the lookup; else worked out from the name (a dish or an Indian food)
-          const micros = scaleMicros(b.micros, 1) ?? (await resolveLocal({ name: b.name, calories: b.calories, quantity: b.quantity, unit: b.unit }));
+          const micros = await microsFor(b.micros, { name: b.name, calories: b.calories, quantity: b.quantity, unit: b.unit });
           entry = await prisma.foodLog.create({
             data: {
               userId,

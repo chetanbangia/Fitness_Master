@@ -118,3 +118,73 @@ export function topMicros(m: Micros | null | undefined, gender: string | null | 
     .sort((a, b) => b.pct - a.pct)
     .slice(0, n);
 }
+
+// ---------- Safe upper limits ----------
+
+export interface UpperLimit {
+  /** Tolerable upper intake level a day, adults (same unit as the key). */
+  max: number;
+  /** The limit is for tablets and powders only: from food the same nutrient is not harmful. */
+  suppOnly?: boolean;
+  /** What too much does. */
+  risk: string;
+  note?: string;
+}
+
+/**
+ * Tolerable upper intake levels for adults: the most a day that is unlikely to cause harm (US National
+ * Academies, as the NIH Office of Dietary Supplements lists them). Sodium uses the WHO limit above.
+ * Nutrients with no known harm from too much (B1, B2, B12, K, potassium from food) have none.
+ */
+export const MICRO_UL: Partial<Record<MicroKey, UpperLimit>> = {
+  sodium: { max: SODIUM_LIMIT_MG, risk: "Raises blood pressure; strains heart and kidneys over time" },
+  calcium: { max: 2500, risk: "Kidney stones and constipation; blocks iron and zinc" },
+  iron: { max: 45, risk: "Stomach upset and constipation; builds up in the liver over time" },
+  zinc: { max: 40, risk: "Nausea; lowers copper and weakens immunity over time" },
+  magnesium: { max: 350, suppOnly: true, risk: "Diarrhoea and cramps", note: "The limit counts tablets only: magnesium from food is safe." },
+  phosphorus: { max: 4000, risk: "Weakens bones when calcium is low" },
+  selenium: { max: 400, risk: "Hair and nail loss, nerve problems" },
+  vitA: { max: 3000, suppOnly: true, risk: "Liver damage and headaches; harmful in pregnancy", note: "The limit counts tablets only: vitamin A from carrots, papaya and greens is safe." },
+  vitC: { max: 2000, risk: "Diarrhoea; kidney stones" },
+  vitD: {
+    max: 100,
+    risk: "Too much calcium in the blood: nausea, weakness, kidney damage",
+    note: "A weekly 60,000 IU dose goes over on the day it is taken by design: fine when a doctor prescribed it, not on top of daily D3.",
+  },
+  vitE: { max: 1000, suppOnly: true, risk: "Bleeding risk", note: "The limit counts tablets only." },
+  b3: { max: 35, suppOnly: true, risk: "Skin flushing; liver strain at high doses", note: "The limit counts tablets only: niacin from food is safe." },
+  b6: { max: 100, risk: "Nerve damage: numbness and tingling in hands and feet" },
+  folate: { max: 1000, suppOnly: true, risk: "Can hide a B12 deficiency until nerves are harmed", note: "The limit counts folic acid tablets only: folate from dal and greens is safe." },
+};
+
+const SUPP_UNIT = /tablet|capsule|softgel|sachet|\bdrops?\b|\bcap\b|\btab\b/i;
+const SUPP_NAME = /vitamin|multivit|supplement|neurobion|shelcal|limcee|zincovit|supradyn|revital|uprise|becosules|glycinate|citrate|ferrous|methylcobalamin|folic acid|\bd3\b|\b60k\b|omega|fish oil/i;
+
+/** A tablet, capsule or other supplement, by its portion or name. */
+export const isSupplement = (f: { name: string; unit: string }) => SUPP_UNIT.test(f.unit) || SUPP_NAME.test(f.name);
+
+export interface Overload {
+  key: MicroKey;
+  total: number;
+  limit: UpperLimit;
+  /** What it came from, largest first (same food logged twice is one line). */
+  parts: { name: string; amount: number; share: number }[];
+}
+
+/** Nutrients over their safe daily limit, and which foods or tablets put them there. */
+export function overloads(food: { name: string; unit: string; micros: Micros | null }[]): Overload[] {
+  const out: Overload[] = [];
+  for (const [k, limit] of Object.entries(MICRO_UL) as [MicroKey, UpperLimit][]) {
+    const by = new Map<string, number>();
+    for (const f of food) {
+      const v = f.micros?.[k];
+      if (!v || (limit.suppOnly && !isSupplement(f))) continue;
+      by.set(f.name, (by.get(f.name) ?? 0) + v);
+    }
+    const total = [...by.values()].reduce((a, b) => a + b, 0);
+    if (total <= limit.max) continue;
+    const parts = [...by.entries()].map(([name, amount]) => ({ name, amount, share: amount / total })).sort((a, b) => b.amount - a.amount);
+    out.push({ key: k, total, limit, parts });
+  }
+  return out.sort((a, b) => b.total / b.limit.max - a.total / a.limit.max);
+}

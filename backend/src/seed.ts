@@ -11,7 +11,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { seedLibrary } from "./library.js";
 import { dishMicros, RECIPES } from "./recipes.js";
 import { addMicros, asMicros, scaleMicros, type Micros } from "./micros.js";
-import { resolveLocal, resolveOnline, type Named } from "./resolve.js";
+import { completeMicros, resolveLocal, resolveOnline, type Named } from "./resolve.js";
 import { SUPPLEMENT_CATEGORY, SUPPLEMENTS, supplementByName } from "./supplements.js";
 import { juiceById, juiceEntry } from "./juices.js";
 
@@ -246,12 +246,14 @@ async function main() {
  *     meals logged from a built-in food always carry its values × the quantity;
  *  2. saved foods and meals that have none: from their ingredients, else by name (resolve.ts);
  *  3. other logged foods that have none: from the saved food, else by name, else online by exact name;
+ *  3b. branded milk, curd and paneer whose pack label gave only sodium and macros: the gaps filled from
+ *     the food tables (resolve.ts completeMicros), the label kept wherever it has a value;
  *  4. milk logged under Drinks (ml only, before milk had nutrition) becomes a milk entry with its
  *     calcium, protein and calories; the ml still count toward water.
  */
 async function seedFoodMicros() {
   const json = (m: Micros | null) => (m ? (m as Prisma.InputJsonValue) : Prisma.DbNull);
-  const same = (a: unknown, b: Micros | null) => JSON.stringify(asMicros(a)) === JSON.stringify(b);
+  const same = (a: unknown, b: Micros | null) => JSON.stringify(asMicros(a)) === JSON.stringify(asMicros(b));
   let online = 25; // network lookups per run (USDA's shared key allows few an hour)
   const tryOnline = async (f: Named) => (online-- > 0 ? resolveOnline(f) : null);
 
@@ -308,6 +310,23 @@ async function seedFoodMicros() {
     } else unknown++;
   }
 
+  // 3b. Branded dairy with label gaps (saved foods per portion, then logged entries)
+  let dairy = 0;
+  for (const uf of await prisma.userFood.findMany({ where: { ingredients: { equals: Prisma.DbNull } } })) {
+    const m = completeMicros(asMicros(uf.micros), { name: uf.name, calories: uf.calories, unit: uf.unit });
+    if (m && !same(uf.micros, m)) {
+      await prisma.userFood.update({ where: { id: uf.id }, data: { micros: json(m) } });
+      dairy++;
+    }
+  }
+  for (const l of await prisma.foodLog.findMany({ where: { foodItemId: null, fluidMl: null } })) {
+    const m = completeMicros(asMicros(l.micros), { name: l.name, calories: l.calories, quantity: l.quantity, unit: l.unit });
+    if (m && !same(l.micros, m)) {
+      await prisma.foodLog.update({ where: { id: l.id }, data: { micros: json(m) } });
+      dairy++;
+    }
+  }
+
   // 4. Milk logged as a drink
   let milk = 0;
   const toned = juiceById("milk-toned")!;
@@ -322,7 +341,7 @@ async function seedFoodMicros() {
 
   console.log(
     `Food vitamins and minerals: ${dishes} foods updated, ${logged} meals from the food list updated, ${saved} saved foods and ${filled} other meals filled in ` +
-      `(${unknown} unknown), ${milk} milk drinks converted`,
+      `(${unknown} unknown), ${dairy} branded milk/curd/paneer entries completed, ${milk} milk drinks converted`,
   );
 }
 
