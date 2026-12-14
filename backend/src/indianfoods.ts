@@ -14,7 +14,9 @@
  * sizes, edible weight, marked ≈.
  */
 import ifct from "./data/ifct2017.json";
+import usdaExtra from "./data/usda-extra.json";
 import type { ExtFood, Portion } from "./foodlookup.js";
+import type { Micros } from "./micros.js";
 
 interface IndianFood {
   code: string;
@@ -30,6 +32,8 @@ interface IndianFood {
   fiber: number | null;
   sugar: number | null;
   sodiumMg: number | null;
+  /** Vitamins and minerals per 100 g (mg / µg as micros.ts lists them). */
+  micros?: Micros;
   /** Where the values come from, when not IFCT. */
   basis?: string;
   liquid?: boolean;
@@ -140,7 +144,23 @@ const ADDITIONS: IndianFood[] = [
   },
 ];
 
-const FOODS: IndianFood[] = [...(ifct as IndianFood[]), ...ADDITIONS];
+/** USDA SR Legacy values for foods missing from IFCT, by key (scripts: src/data/usda-extra.json). */
+export const USDA_EXTRA = usdaExtra as Record<string, { fdcId: number; name: string; kcal: number; protein: number; fat: number; carbs: number; micros: Micros }>;
+
+const IFCT = ifct as IndianFood[];
+// The additions carry the vitamins and minerals of the USDA food they come from; toned milk is cow's milk
+for (const a of ADDITIONS) a.micros = a.code === "X003" ? IFCT.find((f) => f.code === "L002")?.micros : USDA_EXTRA[a.code]?.micros;
+
+const FOODS: IndianFood[] = [...IFCT, ...ADDITIONS];
+const BY_CODE = new Map(FOODS.map((f) => [f.code, f]));
+
+/** One IFCT food (or addition) by its code, e.g. "A019" for atta. */
+export const indianFood = (code: string) => BY_CODE.get(code);
+
+/** Everything known per 100 g, fibre and sodium included. */
+export function microsOf(f: IndianFood): Micros {
+  return { ...f.micros, ...(f.fiber != null ? { fiber: f.fiber } : {}), ...(f.sodiumMg != null ? { sodium: f.sodiumMg } : {}) };
+}
 
 // ---------- Portions ----------
 
@@ -303,7 +323,7 @@ function toExt(f: IndianFood): ExtFood {
     name: titleOf(f),
     brand: null,
     basis: f.liquid ? "ml" : "g",
-    per100: { kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, fiber: f.fiber, sugar: f.sugar, sodiumMg: f.sodiumMg },
+    per100: { kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, fiber: f.fiber, sugar: f.sugar, sodiumMg: f.sodiumMg, micros: microsOf(f) },
     portions: portionsFor(f),
     complete: true,
     note: f.basis ?? "ICMR-NIN Indian Food Composition Tables 2017",

@@ -84,6 +84,8 @@ model FoodItem {
   carbs    Float   @default(0)
   fat      Float   @default(0)
   category String?
+  /// Vitamins, minerals, fibre and sodium per unit (micros.ts keys), from a typical recipe of IFCT ingredients
+  micros   Json?
 }
 
 model Exercise {
@@ -139,6 +141,10 @@ model FoodLog {
   protein    Float    @default(0)
   carbs      Float    @default(0)
   fat        Float    @default(0)
+  /// Vitamins, minerals, fibre and sodium for the whole entry (micros.ts keys); null when not known
+  micros     Json?
+  /// Drinks logged as food (juices): the ml, counted toward water
+  fluidMl    Float?
   createdAt  DateTime @default(now())
 
   @@index([userId, date])
@@ -203,6 +209,8 @@ model UserFood {
   carbs       Float     @default(0)
   fat         Float     @default(0)
   // Salads and meals built from ingredients: [{ name, amount, calories, protein, carbs, fat }] for the whole recipe
+  /// Vitamins and minerals per portion (micros.ts keys)
+  micros      Json?
   ingredients Json?
   servings    Float     @default(1)
   timesUsed   Int       @default(0)

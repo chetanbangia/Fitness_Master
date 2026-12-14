@@ -9,6 +9,7 @@
  */
 import { HttpError } from "./lib.js";
 import { searchIndian } from "./indianfoods.js";
+import type { Micros } from "./micros.js";
 
 export interface Per100 {
   kcal: number;
@@ -18,6 +19,8 @@ export interface Per100 {
   fiber: number | null;
   sugar: number | null;
   sodiumMg: number | null;
+  /** Vitamins and minerals (plus fibre and sodium) the source knows, per 100 g / ml. */
+  micros: Micros;
 }
 
 export interface Portion {
@@ -113,6 +116,14 @@ function fromOff(p: any): ExtFood | null {
   if (pack && pack.unit === basis && pack.amount !== serving?.amount) portions.push({ label: `Whole pack (${String(p.quantity).trim()})`, amount: pack.amount });
   portions.push({ label: `100 ${basis}`, amount: 100 });
   const sodium = num(n.sodium_100g) ?? (num(n.salt_100g) != null ? num(n.salt_100g)! / 2.5 : null);
+  // Label vitamins and minerals, given in grams per 100 g
+  const micros: Micros = {};
+  for (const [k, field, f] of OFF_MICROS) {
+    const v = num(n[`${field}_100g`]);
+    if (v != null && v >= 0) micros[k] = r3(v * f);
+  }
+  if (num(n.fiber_100g) != null) micros.fiber = r1(num(n.fiber_100g)!);
+  if (sodium != null) micros.sodium = Math.round(sodium * 1000);
 
   return {
     source: "off",
@@ -128,12 +139,23 @@ function fromOff(p: any): ExtFood | null {
       fiber: rn(num(n.fiber_100g)),
       sugar: rn(num(n.sugars_100g)),
       sodiumMg: sodium == null ? null : Math.round(sodium * 1000),
+      micros,
     },
     portions,
     complete: true,
     india: (p.countries_tags ?? []).includes("en:india"),
   };
 }
+
+/** Open Food Facts nutriment, and grams to the unit kept (mg = 1e3, µg = 1e6). */
+const OFF_MICROS: [keyof Micros, string, number][] = [
+  ["calcium", "calcium", 1e3], ["magnesium", "magnesium", 1e3], ["iron", "iron", 1e3], ["zinc", "zinc", 1e3],
+  ["potassium", "potassium", 1e3], ["phosphorus", "phosphorus", 1e3], ["selenium", "selenium", 1e6],
+  ["vitA", "vitamin-a", 1e6], ["vitC", "vitamin-c", 1e3], ["vitD", "vitamin-d", 1e6], ["vitE", "vitamin-e", 1e3],
+  ["vitK", "vitamin-k", 1e6], ["b1", "vitamin-b1", 1e3], ["b2", "vitamin-b2", 1e3], ["b3", "vitamin-pp", 1e3],
+  ["b6", "vitamin-b6", 1e3], ["folate", "vitamin-b9", 1e6], ["b12", "vitamin-b12", 1e6],
+];
+const r3 = (v: number) => (v === 0 ? 0 : Number(v.toPrecision(3)));
 
 const OFF_FIELDS = "code,product_name,brands,quantity,serving_size,nutriments,countries_tags";
 
@@ -158,6 +180,12 @@ export function productByBarcode(code: string) {
 // ---------- USDA FoodData Central ----------
 
 const NUTR = { kcal: [1008, 2047, 2048], protein: [1003], fat: [1004], carbs: [1005], fiber: [1079], sugar: [2000, 1063], sodium: [1093] };
+/** USDA nutrient ids for the vitamins and minerals, already in mg / µg. */
+const USDA_MICROS: [keyof Micros, number[]][] = [
+  ["calcium", [1087]], ["magnesium", [1090]], ["iron", [1089]], ["zinc", [1095]], ["potassium", [1092]], ["phosphorus", [1091]],
+  ["selenium", [1103]], ["vitA", [1106]], ["vitC", [1162]], ["vitD", [1114]], ["vitE", [1109]], ["vitK", [1185]], ["b1", [1165]],
+  ["b2", [1166]], ["b3", [1167]], ["b6", [1175]], ["folate", [1190, 1177]], ["b12", [1178]],
+];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function usdaNutrients(list: any[]): Per100 | null {
@@ -171,7 +199,15 @@ function usdaNutrients(list: any[]): Per100 | null {
   };
   const kcal = val(NUTR.kcal);
   if (kcal == null) return null;
+  const micros: Micros = {};
+  for (const [k, ids] of USDA_MICROS) {
+    const v = val(ids);
+    if (v != null) micros[k] = r3(v);
+  }
+  if (val(NUTR.fiber) != null) micros.fiber = r1(val(NUTR.fiber)!);
+  if (val(NUTR.sodium) != null) micros.sodium = Math.round(val(NUTR.sodium)!);
   return {
+    micros,
     kcal: r1(kcal),
     protein: r1(val(NUTR.protein) ?? 0),
     carbs: r1(val(NUTR.carbs) ?? 0),

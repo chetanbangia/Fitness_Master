@@ -4,6 +4,7 @@ import { ah, HttpError, prisma } from "../lib.js";
 import { requireAdmin, requireUser } from "../auth.js";
 import { CIGARETTES, FORMATS } from "../cigarettes.js";
 import { lookup, usdaFood } from "../foodlookup.js";
+import { JUICES, juicePer100, SUGAR_TSP_G } from "../juices.js";
 
 /** Food and exercise master lists: everyone can read, admins can edit. */
 export const catalogRouter = Router();
@@ -43,6 +44,12 @@ catalogRouter.get(
     res.json({ exercise });
   }),
 );
+
+/** Fresh juices with their nutrition per 100 ml (see juices.ts for how they are worked out). */
+catalogRouter.get("/juices", (_req, res) => {
+  res.set("Cache-Control", "private, max-age=3600");
+  res.json({ juices: JUICES.map((j) => ({ id: j.id, name: j.name, hindi: j.hindi, emoji: j.emoji, note: j.note, shot: !!j.shot, per100: juicePer100(j) })), sugarTspG: SUGAR_TSP_G });
+});
 
 catalogRouter.get("/cigarettes", (_req, res) => {
   res.json({ cigarettes: CIGARETTES, formats: FORMATS });

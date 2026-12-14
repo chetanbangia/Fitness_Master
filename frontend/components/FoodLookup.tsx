@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { api, type ExtFood, type FoodLookup } from "@/lib/api";
+import { scaleMicros, type Micros } from "@/lib/micros";
+import { MicroPreview } from "./Micros";
 import { Button, ErrorText, Field, List, Row, Stepper } from "./ui";
 
 /** Shared pieces of the log sheets: buttons, labels, and the online food lookup with its portion picker. */
@@ -108,7 +110,7 @@ export function ExtFoodPicker({
   busy: boolean;
   error: string;
   onBack: () => void;
-  onSave: (entry: { name: string; quantity: number; unit: string; calories: number; protein: number; carbs: number; fat: number }) => void;
+  onSave: (entry: { name: string; quantity: number; unit: string; calories: number; protein: number; carbs: number; fat: number; micros?: Micros }) => void;
 }) {
   const [food, setFood] = useState(initial);
   const [loadErr, setLoadErr] = useState("");
@@ -144,6 +146,7 @@ export function ExtFoodPicker({
     carbs: Math.round(food.per100.carbs * k * 10) / 10,
     fat: Math.round(food.per100.fat * k * 10) / 10,
   };
+  const micros = scaleMicros(food.per100.micros, k);
   const extra = [
     food.per100.fiber != null && `fibre ${(food.per100.fiber * k).toFixed(1)} g`,
     food.per100.sugar != null && `sugar ${(food.per100.sugar * k).toFixed(1)} g`,
@@ -200,6 +203,7 @@ export function ExtFoodPicker({
           <Stat label="fat" value={`${Math.round(v.fat)} g`} />
         </div>
         {extra.length > 0 && <p className="mt-3 text-center text-[13px] text-ink2">{extra.join(" · ")}</p>}
+        {!loading && <MicroPreview micros={micros} note={food.source === "off" ? "From the pack label: many labels list only a few." : undefined} />}
       </div>
       <button className="mt-3 px-1 text-[15px] text-accent" onClick={onBack}>
         ← Back to search
@@ -214,6 +218,7 @@ export function ExtFoodPicker({
             quantity: useCustom ? 1 : qty,
             unit: useCustom ? `${Math.round(customAmt)} ${u}` : p.label.slice(0, 80),
             ...v,
+            ...(micros ? { micros } : {}),
           })
         }
       />

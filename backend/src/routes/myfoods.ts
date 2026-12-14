@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { ah, HttpError, prisma, round } from "../lib.js";
 import { requireMember, requireUser } from "../auth.js";
+import { addMicros, microsSchema, scaleMicros, type Micros } from "../micros.js";
 
 /** A member's own foods, salads and meals: saved once, added again in one tap. */
 export const myFoodsRouter = Router();
@@ -15,6 +16,8 @@ const ingredient = z.object({
   protein: z.number().min(0).max(1000).default(0),
   carbs: z.number().min(0).max(2000).default(0),
   fat: z.number().min(0).max(1000).default(0),
+  /** Vitamins and minerals of this ingredient as used (micros.ts keys), when its source knows them. */
+  micros: microsSchema.optional(),
 });
 
 const foodSchema = z.object({
@@ -28,7 +31,16 @@ const foodSchema = z.object({
   fat: z.number().min(0).max(1000).default(0),
   ingredients: z.array(ingredient).max(40).optional(),
   servings: z.number().positive().max(50).default(1),
+  /** Per portion, for a food typed in by hand (from the label). */
+  micros: microsSchema.optional(),
 });
+
+/** Per-portion vitamins and minerals: summed from the ingredients that know them. */
+function microsOf(b: z.infer<typeof foodSchema>): Micros | null {
+  // A typed-in ingredient without values (a dressing, a pinch of salt) leaves the rest counted
+  if (b.ingredients?.length) return scaleMicros(addMicros(b.ingredients.map((i) => i.micros)), 1 / b.servings);
+  return scaleMicros(b.micros, 1);
+}
 
 /** Per-portion values: from the ingredients when there are any, else as typed. */
 function values(b: z.infer<typeof foodSchema>) {
@@ -60,6 +72,7 @@ myFoodsRouter.post(
       kind: b.kind,
       unit: b.unit,
       ...values(b),
+      micros: microsOf(b) ?? Prisma.DbNull,
       ingredients: b.ingredients?.length ? (b.ingredients as Prisma.InputJsonValue) : Prisma.DbNull,
       servings: b.ingredients?.length ? b.servings : 1,
     };
@@ -88,11 +101,12 @@ myFoodsRouter.delete(
  */
 export async function rememberFood(
   userId: string,
-  f: { name: string; unit: string; quantity: number; calories: number; protein: number; carbs: number; fat: number },
+  f: { name: string; unit: string; quantity: number; calories: number; protein: number; carbs: number; fat: number; micros?: Micros | null },
 ) {
   const q = f.quantity > 0 ? f.quantity : 1;
   const per = {
     unit: f.unit,
+    micros: scaleMicros(f.micros, 1 / q) ?? Prisma.DbNull,
     calories: round(f.calories / q, 0),
     protein: round(f.protein / q, 1),
     carbs: round(f.carbs / q, 1),

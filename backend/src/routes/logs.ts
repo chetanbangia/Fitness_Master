@@ -3,7 +3,10 @@ import { z } from "zod";
 import { addDays, ah, formatDay, HttpError, parseDay, prisma, round } from "../lib.js";
 import { requireMember, requireUser } from "../auth.js";
 import { cigaretteById } from "../cigarettes.js";
+import { Prisma } from "@prisma/client";
 import { rememberFood } from "./myfoods.js";
+import { asMicros, microsSchema, scaleMicros } from "../micros.js";
+import { juiceById, juiceEntry } from "../juices.js";
 import { goalsFor, loadDays } from "../analysis.js";
 import { isSetBased, sessionCalories, sessionMet, sessionMinutes, setsMinutes, summarize, type SetInput } from "../workouts.js";
 
@@ -28,6 +31,12 @@ const schemas = {
     fat: z.number().min(0).max(1000).optional(),
     /** Custom foods only: the portion, e.g. "1 cup (90 g)" or "Whole pack (500 ml)". */
     unit: z.string().trim().min(1).max(80).optional(),
+    /** Custom foods only: vitamins, minerals, fibre and sodium for the whole entry (micros.ts keys). */
+    micros: microsSchema.optional(),
+    /** A fresh juice from GET /catalog/juices: how many ml, and teaspoons of sugar stirred in. */
+    juiceId: z.string().max(40).optional(),
+    ml: z.number().min(10).max(2000).optional(),
+    sugarTsp: z.number().int().min(0).max(10).default(0),
   }),
   drink: z.object({
     date: day,
@@ -301,7 +310,16 @@ logsRouter.post(
     switch (type) {
       case "food": {
         const b = schemas.food.parse(req.body);
-        if (b.userFoodId) {
+        const json = (m: ReturnType<typeof scaleMicros>) => (m ? (m as Prisma.InputJsonValue) : Prisma.DbNull);
+        if (b.juiceId) {
+          const j = juiceById(b.juiceId);
+          if (!j) throw new HttpError(400, "Juice not found");
+          if (!b.ml) throw new HttpError(400, "Add how much you drank, in ml");
+          const e = juiceEntry(j, b.ml, b.sugarTsp);
+          entry = await prisma.foodLog.create({
+            data: { userId, date: parseDay(b.date), meal: b.meal, quantity: 1, ...e, micros: json(e.micros) },
+          });
+        } else if (b.userFoodId) {
           const uf = await prisma.userFood.findFirst({ where: { id: b.userFoodId, userId } });
           if (!uf) throw new HttpError(400, "Saved food not found");
           entry = await prisma.foodLog.create({
@@ -317,6 +335,7 @@ logsRouter.post(
               protein: round(uf.protein * b.quantity),
               carbs: round(uf.carbs * b.quantity),
               fat: round(uf.fat * b.quantity),
+              micros: json(scaleMicros(asMicros(uf.micros), b.quantity)),
             },
           });
           await prisma.userFood.update({ where: { id: uf.id }, data: { timesUsed: { increment: 1 }, lastUsedAt: new Date() } });
@@ -336,6 +355,7 @@ logsRouter.post(
               protein: round(item.protein * b.quantity),
               carbs: round(item.carbs * b.quantity),
               fat: round(item.fat * b.quantity),
+              micros: json(scaleMicros(asMicros(item.micros), b.quantity)),
             },
           });
         } else {
@@ -354,6 +374,7 @@ logsRouter.post(
               protein: b.protein ?? 0,
               carbs: b.carbs ?? 0,
               fat: b.fat ?? 0,
+              micros: json(scaleMicros(b.micros, 1)),
             },
           });
           // Saved to My foods, so it can be added again in one tap
@@ -365,6 +386,7 @@ logsRouter.post(
             protein: b.protein ?? 0,
             carbs: b.carbs ?? 0,
             fat: b.fat ?? 0,
+            micros: scaleMicros(b.micros, 1),
           });
           entry = await prisma.foodLog.update({ where: { id: (entry as { id: string }).id }, data: { userFoodId: saved.id } });
         }

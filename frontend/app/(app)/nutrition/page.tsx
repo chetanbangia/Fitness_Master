@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { dayTitle, shiftDay, today } from "@/lib/date";
 import { LogSheet } from "@/components/LogSheets";
 import { MyFoods } from "@/components/MyFoods";
+import { MicrosCard } from "@/components/Micros";
 import { GOAL_META, MACRO_COLORS, MacroBar, planExplainer, TargetsGrid } from "@/components/Targets";
 import { Card, CompactTitle, cx, Section, useToast } from "@/components/ui";
 
@@ -21,7 +22,7 @@ let foodCache: FoodItem[] | null = null;
 
 /**
  * The nutrition portal: what was eaten today against the daily targets, what's left,
- * every meal with its macros, and protein-rich foods that fit what's left.
+ * vitamins and minerals for the day or each meal, every meal with its macros, and protein-rich foods that fit what's left.
  */
 export default function NutritionPage() {
   const { targets, profile } = useAuth();
@@ -149,6 +150,12 @@ export default function NutritionPage() {
                 <MacroBar dark label="Fat" eaten={totals.fat} target={targets.fatG} color={MACRO_COLORS.fat} />
               </div>
             </div>
+          </Section>
+        )}
+
+        {day && day.food.length > 0 && (
+          <Section title="Vitamins & minerals">
+            <MicrosCard food={day.food} fiberG={targets?.fiberG} />
           </Section>
         )}
 
