@@ -132,6 +132,11 @@ export const RECIPES: Record<string, Part[]> = {
   // Drinks
   "Tea with milk & sugar": [["u:tea", 100], ["X003", 50], ["X005", 8]],
   "Coffee with milk & sugar": [["u:coffee", 50], ["X003", 100], ["X005", 8]],
+  // Instant coffee powder dissolved in water: a Nescafé / Bru Rs 2 sachet holds about 1.5 g
+  "Black coffee (Nescafé Rs 2 sachet)": [["u:coffeeInstant", 1.5]],
+  "Black coffee (instant, 1 tsp)": [["u:coffeeInstant", 2]],
+  "Black coffee + 1 tsp sugar": [["u:coffeeInstant", 1.5], ["X005", 5]],
+  "Black coffee (filter / brewed)": [["u:coffee", 240]],
   "Soft Drink (cola)": [["u:cola", 340]],
   "Fresh Juice": [["j:mosambi", 250]],
   "Beer (calories)": [["u:beer", 500]],
