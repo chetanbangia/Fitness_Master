@@ -357,6 +357,8 @@ logsRouter.post(
               carbs: round(item.carbs * b.quantity),
               fat: round(item.fat * b.quantity),
               micros: json(scaleMicros(asMicros(item.micros), b.quantity)),
+              // A drink from the food list (black coffee from the Drink sheet): its ml count toward water
+              ...(b.ml ? { fluidMl: b.ml } : {}),
             },
           });
         } else {

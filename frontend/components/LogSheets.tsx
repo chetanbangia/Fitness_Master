@@ -11,6 +11,8 @@ import { useAuth } from "@/lib/auth";
 import { alcoholHarm, sleepHarm, smokingHarm, type Harm, type Stick } from "@/lib/harms";
 import { Chips, cx, ErrorText, Field, List, Row, Segmented, Sheet, Stepper, TextInput, useToast } from "./ui";
 import { ExtFoodPicker, Label, num, OnlineResults, SaveButton, Stat, useOnlineLookup } from "./FoodLookup";
+import { ScanStatus, useLabelScan } from "./LabelScan";
+import type { LabelRead } from "@/lib/labelscan";
 
 export type LogKind = "food" | "drink" | "alcohol" | "smoking" | "exercise" | "other" | "checkin";
 
@@ -105,6 +107,9 @@ export const KIND_EMOJI: Record<UserFood["kind"], string> = { salad: "🥗", mea
 const SUPPLEMENTS = "Supplements";
 
 const SYNONYMS: Record<string, string[]> = {
+  nescafe: ["nescafé", "coffee"],
+  bru: ["coffee"],
+  kaafi: ["coffee"],
   multivitamin: ["multivitamin", "supplements"],
   vitamin: ["supplements"],
   supplement: ["supplements"],
@@ -137,6 +142,24 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
   const [pickedMine, setPickedMine] = useState<UserFood | null>(null);
   const [building, setBuilding] = useState(false);
   const [intl, setIntl] = useState(false);
+  // A pack's nutrition label read from a photo: its values, and how much was had
+  const [scan, setScan] = useState<LabelRead | null>(null);
+  const [amount, setAmount] = useState("");
+  const fillFromScan = (r: LabelRead, amt: string) => {
+    const a = Number(amt);
+    if (!(a > 0)) return;
+    const factor = r.perServing ? (r.servingSize ? a / r.servingSize : a) : a / (r.per ?? 100);
+    const f = (v: number | null) => (v == null ? "" : String(Math.round(v * factor * 10) / 10));
+    setC((prev) => ({ ...prev, calories: r.kcal == null ? "" : String(Math.round(r.kcal * factor)), protein: f(r.protein), carbs: f(r.carbs), fat: f(r.fat) }));
+    setCm(Object.fromEntries(Object.entries(r.micros).map(([k, v]) => [k, String(Number((v * factor).toPrecision(3)))])) as Partial<Record<MicroKey, string>>);
+  };
+  const scanner = useLabelScan((r) => {
+    const amt = r.perServing && !r.servingSize ? "1" : String(r.servingSize ?? 100);
+    setCustom(true);
+    setScan(r);
+    setAmount(amt);
+    fillFromScan(r, amt);
+  });
   const online = useOnlineLookup(picked || pickedMine || custom || ext || building ? "" : q, intl);
   useEffect(() => setIntl(false), [q]);
 
@@ -173,6 +196,7 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
 
   return (
     <div>
+      {scanner.input}
       <Chips
         value={meal}
         onChange={setMeal}
@@ -235,6 +259,31 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
         <>
           <Label>Custom food</Label>
           <p className="-mt-1 mb-2 px-1 text-[13px] text-ink2">It&rsquo;s saved to My foods, so next time it&rsquo;s one tap.</p>
+          <button type="button" className="liquid pressable mb-1 w-full rounded-2xl px-4 py-3 text-left text-[16px] font-semibold text-accent" onClick={scanner.open} disabled={scanner.state.status === "reading"}>
+            📷 {scan ? "Scan the label again" : "Scan the nutrition label"}
+          </button>
+          <ScanStatus state={scanner.state} />
+          {scan && scanner.state.status !== "reading" && (
+            <div className="mt-2 mb-1 rounded-2xl bg-card p-4">
+              <p className="text-[14px] leading-snug">
+                Read {scan.found} values from the label,{" "}
+                {scan.perServing ? (scan.servingSize ? `per serving (${scan.servingSize} ${scan.basis})` : "per serving") : `per 100 ${scan.basis}`}
+                . <span className="text-ink2">Check them against the pack: a blurry photo can misread a number, and anything it couldn&rsquo;t read is left blank.</span>
+              </p>
+              <List>
+                <Field
+                  label="You had"
+                  suffix={scan.perServing && !scan.servingSize ? "servings" : scan.basis}
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(e) => {
+                    setAmount(e.target.value);
+                    fillFromScan(scan, e.target.value);
+                  }}
+                />
+              </List>
+            </div>
+          )}
           <List>
             <Field label="Name" placeholder="e.g. Home thali" value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} />
             <Field label="Calories" suffix="kcal" inputMode="numeric" placeholder="0" value={c.calories} onChange={(e) => setC({ ...c, calories: e.target.value })} />
@@ -242,8 +291,8 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
             <Field label="Carbs" suffix="g" inputMode="decimal" placeholder="optional" value={c.carbs} onChange={(e) => setC({ ...c, carbs: e.target.value })} />
             <Field label="Fat" suffix="g" inputMode="decimal" placeholder="optional" value={c.fat} onChange={(e) => setC({ ...c, fat: e.target.value })} />
           </List>
-          <LabelMicros values={cm} onChange={setCm} />
-          <button className="mt-3 px-1 text-[15px] text-accent" onClick={() => setCustom(false)}>
+          <LabelMicros key={scan ? "scanned" : "typed"} values={cm} onChange={setCm} initiallyOpen={!!scan && Object.keys(scan.micros).length > 0} />
+          <button className="mt-3 px-1 text-[15px] text-accent" onClick={() => { setCustom(false); setScan(null); }}>
             ← Pick from food list
           </button>
           <ErrorText>{error}</ErrorText>
@@ -251,7 +300,17 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
             busy={busy}
             disabled={!c.name || !c.calories}
             onClick={() =>
-              save("/logs/food", { meal, name: c.name, quantity: 1, calories: Number(c.calories), protein: num(c.protein), carbs: num(c.carbs), fat: num(c.fat), micros: typedMicros(cm) })
+              save("/logs/food", {
+                meal,
+                name: c.name,
+                quantity: 1,
+                ...(scan && Number(amount) > 0 ? { unit: scan.perServing && !scan.servingSize ? `${amount} serving${Number(amount) === 1 ? "" : "s"}` : `${amount} ${scan.basis}` } : {}),
+                calories: Number(c.calories),
+                protein: num(c.protein),
+                carbs: num(c.carbs),
+                fat: num(c.fat),
+                micros: typedMicros(cm),
+              })
             }
           />
         </>
@@ -309,6 +368,10 @@ function FoodForm({ save, busy, error, initialMeal }: FormProps & { initialMeal?
               💊 Supplements: multivitamins, protein, creatine
             </button>
           )}
+          <button className="liquid pressable mt-2 w-full rounded-2xl px-4 py-3.5 text-left text-[16px] font-semibold text-accent" onClick={() => { setC({ ...c, name: q }); scanner.open(); }}>
+            📷 Scan a nutrition label
+          </button>
+          <ScanStatus state={scanner.state} />
           {mineShown.length > 0 && <Label>Food list</Label>}
           <div className={mineShown.length ? "" : "mt-3"}>
             <List>
@@ -343,6 +406,8 @@ function DrinkForm({ save, busy, error }: FormProps) {
   const [juice, setJuice] = useState<Juice | null>(null);
   // Juice: pick a fresh juice to log its nutrition, or just the ml
   const [plainJuice, setPlainJuice] = useState(false);
+  const [coffee, setCoffee] = useState<FoodItem | null>(null);
+  if (coffee) return <CoffeePicker item={coffee} save={save} busy={busy} error={error} onBack={() => setCoffee(null)} />;
   if (juice) return <JuicePicker juice={juice} initialMeal={defaultMeal()} save={save} busy={busy} error={error} onBack={() => setJuice(null)} />;
   const pickType = (t: string) => {
     setType(t);
@@ -365,6 +430,8 @@ function DrinkForm({ save, busy, error }: FormProps) {
       />
       {(type === "juice" || type === "milk") && !plainJuice ? (
         <JuiceList group={type === "milk" ? "milk" : "juice"} onPick={setJuice} onPlain={() => setPlainJuice(true)} />
+      ) : type === "coffee" && !plainJuice ? (
+        <CoffeeList onPick={setCoffee} onPlain={() => setPlainJuice(true)} />
       ) : (
         <>
       <div className="mt-5 rounded-2xl bg-card p-5">
@@ -381,6 +448,73 @@ function DrinkForm({ save, busy, error }: FormProps) {
       <SaveButton busy={busy} onClick={() => save("/logs/drink", { type, quantityMl: ml })} />
         </>
       )}
+    </div>
+  );
+}
+
+// ---------- Coffee (black coffee, sachets, filter): calories counted, ml toward water ----------
+
+function useFoodList() {
+  const [foods, setFoods] = useState<FoodItem[]>(foodCache ?? []);
+  useEffect(() => {
+    if (foodCache) return;
+    api<{ foods: FoodItem[] }>("/catalog/foods").then((r) => {
+      foodCache = r.foods;
+      setFoods(r.foods);
+    });
+  }, []);
+  return foods;
+}
+
+function CoffeeList({ onPick, onPlain }: { onPick: (f: FoodItem) => void; onPlain: () => void }) {
+  const foods = useFoodList();
+  // Black coffee first: the sachet most people mean by "a coffee"
+  const coffees = foods.filter((f) => /coffee/i.test(f.name)).sort((a, b) => Number(/black/i.test(b.name)) - Number(/black/i.test(a.name)));
+  return (
+    <div>
+      <Label>Coffee · calories counted</Label>
+      {!foods.length && <p className="px-1 text-[15px] text-ink2">Loading…</p>}
+      <List>
+        {coffees.map((f) => (
+          <Row key={f.id} label={`☕ ${f.name}`} detail={`${f.unit} · ${f.calories} kcal`} chevron onClick={() => onPick(f)} />
+        ))}
+      </List>
+      <button type="button" className="mt-3 px-1 text-[15px] text-accent" onClick={onPlain}>
+        Count only the ml
+      </button>
+    </div>
+  );
+}
+
+function CoffeePicker({ item, save, busy, error, onBack }: FormProps & { item: FoodItem; onBack: () => void }) {
+  const [cups, setCups] = useState(1);
+  const [ml, setMl] = useState(150);
+  return (
+    <div>
+      <Label>☕ {item.name}</Label>
+      <p className="-mt-1 mb-2 px-1 text-[13px] text-ink2">{item.unit}. The ml count toward your water.</p>
+      <div className="rounded-2xl bg-card p-5">
+        <Stepper value={cups} onChange={setCups} step={1} min={1} max={8} format={(v) => `${v} cup${v > 1 ? "s" : ""}`} />
+        <div className="mt-4 grid grid-cols-4 gap-2">
+          {[100, 150, 200, 250].map((v) => (
+            <button key={v} onClick={() => setMl(v)} className={cx("pressable rounded-xl py-2 text-[15px] font-medium", ml === v ? "bg-accent text-white" : "bg-fill")}>
+              {v} ml
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 grid grid-cols-4 gap-2 text-center">
+          <Stat label="kcal" value={Math.round(item.calories * cups)} />
+          <Stat label="protein" value={`${Math.round(item.protein * cups * 10) / 10} g`} />
+          <Stat label="carbs" value={`${Math.round(item.carbs * cups * 10) / 10} g`} />
+          <Stat label="fat" value={`${Math.round(item.fat * cups * 10) / 10} g`} />
+        </div>
+        <MicroPreview micros={scaleMicros(item.micros, cups)} />
+      </div>
+      <button className="mt-3 px-1 text-[15px] text-accent" onClick={onBack}>
+        ← Other coffee
+      </button>
+      <ErrorText>{error}</ErrorText>
+      <SaveButton busy={busy} onClick={() => save("/logs/food", { meal: defaultMeal(), foodItemId: item.id, quantity: cups, ml: cups * ml })} />
     </div>
   );
 }

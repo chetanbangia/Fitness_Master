@@ -136,6 +136,11 @@ const foods: [string, string, number, number, number, number, string][] = [
   // Drinks with calories (logged as food)
   ["Tea with milk & sugar", "1 cup", 60, 1.5, 9, 1.8, "Beverages"],
   ["Coffee with milk & sugar", "1 cup", 70, 2, 10, 2, "Beverages"],
+  // Black coffee: USDA instant coffee powder (FDC 171893) per gram; about 45 mg caffeine a sachet
+  ["Black coffee (Nescafé Rs 2 sachet)", "1 sachet (1.5 g) in water", 5, 0.2, 1.1, 0, "Beverages"],
+  ["Black coffee (instant, 1 tsp)", "1 cup (2 g coffee)", 7, 0.2, 1.5, 0, "Beverages"],
+  ["Black coffee + 1 tsp sugar", "1 cup (1 sachet + 5 g sugar)", 25, 0.2, 6.1, 0, "Beverages"],
+  ["Black coffee (filter / brewed)", "1 cup (240 ml)", 2, 0.3, 0, 0, "Beverages"],
   ["Soft Drink (cola)", "1 can (330 ml)", 140, 0, 35, 0, "Beverages"],
   ["Fresh Juice", "1 glass (250 ml)", 115, 1, 27, 0.3, "Beverages"],
   ["Beer (calories)", "1 pint (500 ml)", 215, 2, 18, 0, "Beverages"],
